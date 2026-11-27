@@ -485,7 +485,7 @@ void renderEditScreen(const char *ssid, const char *password) {
 
   y += 50;
   fillRect(MARGIN, y, CONTENT_W, 190, BLACK);
-  textCentered(SMALL, "NETWORK", W / 2, y + 40, LIGHT);
+  textCentered(SMALL, "NETWORK", W / 2, y + 40, WHITE);
   textCentered(&Roboto32, ssid, W / 2, y + 100, WHITE);
   char pw[48];
   snprintf(pw, sizeof(pw), "password  %s", password);

@@ -22,9 +22,11 @@ constexpr int FB_HEIGHT = 540;
 constexpr int FB_BYTES = FB_WIDTH * FB_HEIGHT / 2;
 
 constexpr uint8_t BLACK = 0;
-constexpr uint8_t DARK = 5;
-constexpr uint8_t MID = 9;
-constexpr uint8_t LIGHT = 12;
+// The panel shows mid-greys much lighter than their value suggests (on the
+// T5 Pro, shade 5 is barely visible), so these are chosen from the real panel.
+constexpr uint8_t DARK = 0;   // secondary text: black (grey text washes out)
+constexpr uint8_t MID = 2;    // thin separator lines
+constexpr uint8_t LIGHT = 5;  // pale fills, e.g. the cast table's header
 constexpr uint8_t WHITE = 15;
 
 // fb is the library-format framebuffer (960*540/2 bytes, 4 bits per pixel).
