@@ -1,0 +1,203 @@
+// Lens Slate case for the LilyGo T5 4.7" E-Paper ESP32-S3 (V2.3, no touch),
+// built slim: the battery and 4-pin sockets removed, battery soldered on,
+// flat back for Velcro.
+//
+// Two parts that press together:
+//   FRONT  - frame over the screen; its walls wrap the screen and board.
+//   BACK   - tray with the floor and battery space; its lip slides up inside
+//            the front walls and holds the board in place.
+// Plus WINDOW_TEST: just the front plate, a 15-minute print to check that
+// the window lines up with the screen before printing the full case.
+//
+// Coordinates: x along the board's length from the USB-C end (x = 0) to the
+// screen-cable end; y across from the button edge (y = 0); z up towards the
+// viewer, with z = 0 at the underside of the circuit board.
+//
+// Sources: board outline and button positions from LilyGo's EPD47-S3.dxf
+// (matched against a photo of the V2.3 board); screen outline and visible
+// area from the ED047TC1 datasheet. Values marked MEASURE are estimates:
+// check them on the real board and edit here.
+//
+// Export a part: openscad -D 'part="front"' -o front.stl lens-slate-case.scad
+//                (part = "front", "back", "window_test" or "assembly")
+
+part = "assembly";
+
+/* [Board] */
+board_l = 118.1;       // length (DXF outline 118.1)
+board_w = 63.1;        // width  (DXF outline 63.1)
+pcb_t = 1.6;           // MEASURE: board thickness
+
+/* [Screen] */
+panel_l = 113.9;       // datasheet outline
+panel_w = 62.5;
+panel_t = 0.9;         // datasheet 0.87
+panel_off_x = 3.2;     // MEASURE: gap from the board's USB-C end to the screen glass
+panel_off_y = 0.3;     // MEASURE: gap from the button edge to the screen glass
+aa_l = 103.68;         // visible area (datasheet)
+aa_w = 58.32;
+aa_border_x = 1.2;     // datasheet: visible area starts 1.2 mm in from the
+                       // glass end away from the cable (the USB-C end)
+window_margin = 0.6;   // extra opening around the visible area
+
+/* [Back side] */
+parts_h = 3.5;         // MEASURE: tallest part on the back once the sockets are
+                       // off (USB-C port / ESP32 module, about 3.2 mm)
+battery_t = 5.0;       // battery thickness (5 mm: e.g. 503450 / 505060)
+battery_l = 50;        // along the board
+battery_w = 34;        // across the board
+battery_x = 62;        // battery start, from the USB-C end (flat area at the far end)
+battery_y = 22;        // battery start, from the button edge
+under_battery = 2.0;   // MEASURE: tallest part under the battery (small chips)
+battery_gap = 0.5;     // room for the cell to swell a little with age
+
+/* [Case] */
+wall = 1.4;            // side walls
+front_t = 1.2;         // plate over the screen border
+back_t = 1.2;          // floor (flat, for the Velcro)
+clear = 0.3;           // gap around board and screen
+fit = 0.15;            // gap between the back lip and the front walls
+skirt = 2.0;           // how far the front walls reach below the board
+cable_clear = 1.5;     // extra room at the cable end for the screen's ribbon fold
+corner_r = 3;
+
+/* [Openings] */
+usb_y = 23.7;          // USB-C centre, from the button edge
+usb_z = -1.6;          // USB-C centre height (port sits under the board)
+usb_open_w = 12.5;     // fits the plug's moulding, not just the port
+usb_open_h = 6.5;
+btn_rst_x = 31.0;      // REST, pin hole
+btn_boot_x = 40.6;     // STR_IO0 (BOOT), pin hole: only needed for uploads
+btn_user_x = 48.8;     // SENSOR_VN (IO21): page flip / hold for edit mode
+btn_z = -1.4;          // MEASURE: button plunger height (below the board)
+pin_hole_d = 1.8;
+tab_w = 7;             // flexible button tab in the front wall
+tab_slot = 0.6;
+nub_d = 2.2;           // the nub that presses the button
+nub_h = 0.9;
+
+$fn = 48;
+
+// ----- derived ---------------------------------------------------------------
+
+inner_l = board_l + 2 * clear + cable_clear;
+inner_w = board_w + 2 * clear;
+outer_l = inner_l + 2 * wall;
+outer_w = inner_w + 2 * wall;
+x0 = -clear - wall;            // outer left edge (USB-C end)
+y0 = -clear - wall;
+top_z = pcb_t + panel_t + front_t;
+cavity = max(parts_h, under_battery + battery_t + battery_gap);
+floor_z = -cavity - back_t;    // underside of the case
+lip_h = skirt;                 // back lip rises to the board's underside
+lip_t = 1.0;
+
+echo(str("Case size: ", outer_l, " x ", outer_w, " x ", top_z - floor_z, " mm"));
+echo(str("Space behind the board: ", cavity, " mm"));
+
+module rounded_box(l, w, h, r) {
+  linear_extrude(h)
+    offset(r) offset(-r) square([l, w]);
+}
+
+// Outer shell outline between two heights.
+module shell_block(z1, z2) {
+  translate([x0, y0, z1]) rounded_box(outer_l, outer_w, z2 - z1, corner_r);
+}
+
+// The space the board, screen and walls' inner faces enclose.
+module inner_block(z1, z2, grow = 0) {
+  translate([-clear - grow, -clear - grow, z1])
+    rounded_box(inner_l + 2 * grow, inner_w + 2 * grow, z2 - z1, max(0.5, corner_r - wall));
+}
+
+module window() {
+  wx = panel_off_x + aa_border_x - window_margin;
+  wy = panel_off_y + (panel_w - aa_w) / 2 - window_margin;
+  translate([wx, wy, top_z - front_t - 1])
+    cube([aa_l + 2 * window_margin, aa_w + 2 * window_margin, front_t + 2]);
+}
+
+module usb_opening() {
+  translate([x0 - 1, usb_y - usb_open_w / 2, usb_z - usb_open_h / 2])
+    rotate([0, 90, 0]) translate([-usb_open_h, 0, 0])
+      linear_extrude(wall + clear + 3)
+        offset(1.5) offset(-1.5) square([usb_open_h, usb_open_w]);
+}
+
+module pin_hole(x) {
+  translate([x, y0 - 1, btn_z]) rotate([-90, 0, 0]) cylinder(d = pin_hole_d, h = wall + 3);
+}
+
+// --- FRONT -------------------------------------------------------------------
+
+module front() {
+  difference() {
+    shell_block(-skirt, top_z);
+    // room for screen + board (walls wrap them)
+    inner_block(-skirt - 1, top_z - front_t);
+    window();
+    usb_opening();
+    pin_hole(btn_rst_x);
+    pin_hole(btn_boot_x);
+    // flexible tab for the user button: two slots up from the bottom edge
+    for (s = [-1, 1])
+      translate([btn_user_x + s * tab_w / 2 - tab_slot / 2, y0 - 1, -skirt - 1])
+        cube([tab_slot, wall + 2, skirt + 1 + pcb_t * 0.6]);
+    // snap dimples for the back lip
+    for (x = [outer_l * 0.25, outer_l * 0.75], side = [0, 1])
+      translate([x0 + x, side ? inner_w - clear : -clear, -skirt / 2])
+        sphere(d = 1.2);
+  }
+  // nub on the inside of the tab, pressing the button
+  translate([btn_user_x, -clear, btn_z]) rotate([-90, 0, 0])
+    cylinder(d = nub_d, h = nub_h + clear);
+}
+
+// --- BACK --------------------------------------------------------------------
+
+module back() {
+  difference() {
+    union() {
+      // tray: floor + walls up to the front's skirt
+      difference() {
+        shell_block(floor_z, -skirt);
+        inner_block(floor_z + back_t, 0);
+      }
+      // lip: slides up inside the front walls, top supports the board's edge
+      difference() {
+        inner_block(-skirt - 0.01, 0, -fit);
+        inner_block(-skirt - 1, 1, -fit - lip_t);
+      }
+      // snap bumps
+      for (x = [outer_l * 0.25, outer_l * 0.75], side = [0, 1])
+        translate([x0 + x, side ? inner_w - clear - fit : -clear + fit, -skirt / 2])
+          sphere(d = 1.0);
+      // battery locating ribs (low, so the cell can't slide)
+      for (dx = [-1.2, battery_l + 0.2])
+        translate([battery_x + dx, battery_y, floor_z + back_t]) cube([1, battery_w, 1.2]);
+    }
+    usb_opening();
+    // lip cut-outs where parts sit at the board edge
+    translate([-clear - 2, usb_y - usb_open_w / 2, -skirt - 1]) cube([3, usb_open_w, skirt + 2]);
+    for (x = [btn_rst_x, btn_boot_x, btn_user_x])
+      translate([x - tab_w / 2, -clear - 2, -skirt - 1]) cube([tab_w, 3, skirt + 2]);
+  }
+}
+
+// --- parts -------------------------------------------------------------------
+
+module window_test() {
+  difference() {
+    translate([x0, y0, 0]) rounded_box(outer_l, outer_w, front_t, corner_r);
+    translate([0, 0, -top_z + front_t]) window();
+  }
+}
+
+if (part == "front") rotate([180, 0, 0]) front();        // print face down
+else if (part == "back") back();                         // print floor down
+else if (part == "window_test") window_test();
+else {                                                   // assembly preview
+  color("dimgray") front();
+  color("silver") translate([0, 0, -6]) back();
+}
