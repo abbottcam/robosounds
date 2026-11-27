@@ -26,6 +26,9 @@ static const char WEB_PAGE[] PROGMEM = R"rawliteral(<!doctype html>
   .lens { grid-template-columns: 1.2fr 1fr 1.2fr 1fr 34px; }
   .chk { display:flex; gap:8px; align-items:center; margin-top:12px; color:var(--muted); font-size:15px; }
   .chk input { width:auto; }
+  .sel { display:block; margin:14px 0 6px; color:var(--muted); font-size:15px; }
+  select { width:100%; font:inherit; color:var(--ink); background:transparent;
+           border:1px solid var(--line); border-radius:8px; padding:9px 8px; }
   .crew { grid-template-columns: 1fr 1.5fr 1.5fr 34px; }
   .cast { grid-template-columns: .6fr 1.5fr 1.8fr 34px; }
   .gap { display:flex; align-items:center; gap:8px; margin:4px 0 10px; color:var(--muted); font-size:13px; }
@@ -53,6 +56,15 @@ static const char WEB_PAGE[] PROGMEM = R"rawliteral(<!doctype html>
   <input id="set" maxlength="40" placeholder="Zero Optiks Leica R">
   <label class="chk"><input type="checkbox" id="flip"> Flip screen upside down</label>
   <label class="chk"><input type="checkbox" id="invert"> White text on black</label>
+  <div id="tapBox" hidden>
+    <label class="sel" for="tap">Tap the screen to change page</label>
+    <select id="tap">
+      <option value="off">Off (button only, battery lasts months)</option>
+      <option value="single">Single tap</option>
+      <option value="double">Double tap (fewer accidental flips)</option>
+    </select>
+    <p class="tip">With tapping on, the touch chip stays awake: expect roughly 2&ndash;3 weeks per charge.</p>
+  </div>
 </div>
 
 <div class="card">
@@ -172,6 +184,7 @@ function collect() {
     set: clean($('set').value).trim(),
     flip: $('flip').checked,
     invert: $('invert').checked,
+    tap: $('tap').value,
     lenses: [...$('lenses').children].map(vals)
       .filter(v => v[0]).map(([f, t, cf, d]) => ({ f, t, cf: fractions(cf), d })),
     cast: [...$('cast').children].map(r => {
@@ -215,6 +228,8 @@ fetch('/data').then(r => r.json()).then(d => {
   $('set').value = d.set || '';
   $('flip').checked = !!d.flip;
   $('invert').checked = !!d.invert;
+  $('tap').value = d.tap || 'double';
+  $('tapBox').hidden = !d.hasTouch;
   (d.lenses || []).forEach(addLens);
   (d.cast || []).forEach(addCast);
   (d.crew || []).forEach(addCrew);

@@ -22,3 +22,20 @@ void boardShow(const uint8_t *framebuffer);
 
 // Powers everything down and deep-sleeps until the button is pressed.
 [[noreturn]] void boardSleep();
+
+// --- Touchscreen (boards without one return false / EVENT_BUTTON) ---------
+
+bool boardHasTouch();
+
+enum BoardEvent { EVENT_NONE, EVENT_BUTTON, EVENT_TOUCH };
+
+// Light sleep (RAM and display kept) until the button is pressed or the
+// screen is touched. Used when tapping to change page is turned on, because
+// waking from deep sleep is too slow to catch a double tap.
+BoardEvent boardLightSleep();
+
+// After EVENT_TOUCH: true if the finger lifts and taps again quickly.
+bool boardSecondTap();
+
+// Waits (up to a few seconds) until nothing is touching the screen.
+void boardWaitTouchIdle();

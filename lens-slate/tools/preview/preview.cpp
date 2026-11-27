@@ -33,7 +33,9 @@ int main(int argc, char **argv) {
     renderPage(p, config, "82%", false);
     savePgm(dir + "/" + names[p] + ".pgm");
   }
-  renderEditScreen("SLATE-3F2A", "40718263");
+  renderEditScreen("SLATE-3F2A", "40718263", "Waiting for phone...", false);
   savePgm(dir + "/edit.pgm");
+  renderEditScreen("SLATE-3F2A", "40718263", "Phone connected", true);
+  savePgm(dir + "/edit_connected.pgm");
   return 0;
 }

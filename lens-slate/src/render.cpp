@@ -473,17 +473,35 @@ void renderPage(uint8_t page, JsonDocument &config, const char *battery, bool fi
   drawFooter(battery, firstRunHint);
 }
 
-void renderEditScreen(const char *ssid, const char *password) {
+// Wi-Fi symbol: a dot and three arcs opening upwards, bottom point at (cx, cy).
+// Waiting: only the dot and first arc are solid, the outer arcs pale.
+static void drawWifiIcon(int cx, int cy, bool connected) {
+  const int rings[4][2] = {{0, 6}, {13, 19}, {25, 31}, {37, 43}};
+  for (int y = cy - 44; y <= cy; y++) {
+    for (int x = cx - 44; x <= cx + 44; x++) {
+      int dx = x - cx, dy = cy - y;
+      int r2 = dx * dx + dy * dy;
+      for (int i = 0; i < 4; i++) {
+        bool inRing = r2 >= rings[i][0] * rings[i][0] && r2 <= rings[i][1] * rings[i][1];
+        bool inWedge = i == 0 || (dy > 0 && (dx < 0 ? -dx : dx) <= dy);  // +/-45 deg
+        if (inRing && inWedge) pixel(x, y, (connected || i < 2) ? BLACK : LIGHT);
+      }
+    }
+  }
+}
+
+void renderEditScreen(const char *ssid, const char *password, const char *status,
+                      bool connected) {
   clear();
   fillRect(0, 0, W, HEADER_H, BLACK);
   textCentered(&Roboto18, "EDIT MODE", W / 2, centredBaseline(&Roboto18, 0, HEADER_H), WHITE);
 
-  int y = 150;
+  int y = 140;
   text(BODY, "1. On your phone,", MARGIN + 8, y);
   y += 50;
   text(BODY, "join this Wi-Fi:", MARGIN + 8, y);
 
-  y += 50;
+  y += 40;
   fillRect(MARGIN, y, CONTENT_W, 190, BLACK);
   textCentered(SMALL, "NETWORK", W / 2, y + 40, WHITE);
   textCentered(&Roboto32, ssid, W / 2, y + 100, WHITE);
@@ -491,14 +509,20 @@ void renderEditScreen(const char *ssid, const char *password) {
   snprintf(pw, sizeof(pw), "password  %s", password);
   textCentered(&Roboto18, pw, W / 2, y + 160, WHITE);
 
-  y += 270;
+  y += 260;
   text(BODY, "2. The edit page opens", MARGIN + 8, y);
   y += 50;
   text(BODY, "by itself. If not, go to:", MARGIN + 8, y);
   y += 70;
   textCentered(&Roboto32, "192.168.4.1", W / 2, y);
 
-  y += 120;
+  // Live status: updated when the phone joins, opens the page, or leaves.
+  y += 40;
+  frame(MARGIN, y, CONTENT_W, 92, 2);
+  drawWifiIcon(MARGIN + 60, y + 72, connected);
+  text(BODY, status, MARGIN + 124, centredBaseline(BODY, y, 92));
+
+  y += 160;
   textCentered(SMALL, "Press the button to leave without saving.", W / 2, y, DARK);
   textCentered(SMALL, "Switches off by itself after 10 minutes.", W / 2, y + 36, DARK);
 }

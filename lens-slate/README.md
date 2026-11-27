@@ -22,6 +22,7 @@ table switches to a narrower font if needed so names aren't cut off.
 |---|---|
 | Power on / reset | Shows the Lens page, then sleeps |
 | Short press of the button | Next page (Lens → Cast → Crew → Notes), then sleeps |
+| Double-tap the screen (Pro) | Next page. Can be set to single tap or off on the edit page |
 | Hold the button for 3 s | **Edit mode**: the screen shows a Wi-Fi name and password |
 | In edit mode, join that Wi-Fi on your phone | The edit page pops up (or go to `http://192.168.4.1`) |
 | Tap **Save to slate** | The screen updates and goes back to sleep |
@@ -34,6 +35,14 @@ Battery life depends mostly on how often you flip pages.
 the user button that isn't RST or BOOT (GPIO21 on the S3 version, GPIO34 on the original).
 
 On the Pro the battery % comes from its fuel-gauge chip, and shows `CHG` while charging.
+
+**Tapping (Pro):** with tapping on (the default, double tap), the touch chip stays awake and the
+board uses light sleep so it reacts instantly. Expect roughly 2–3 weeks per charge (an estimate,
+not measured yet). Set **Tap the screen to change page** to *Off* on the edit page for button-only
+use and battery life measured in months.
+
+**Edit mode** shows a Wi-Fi icon and a status line that updates as your phone joins the network
+("Phone connected") and opens the page ("Editing on phone").
 
 The screen is used **portrait** (540 × 960). If it ends up upside down on your rig, tick
 **Flip screen upside down** on the edit page.

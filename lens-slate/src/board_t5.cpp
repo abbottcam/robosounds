@@ -45,4 +45,10 @@ void boardSleep() {
   esp_deep_sleep_start();
 }
 
+// The plain T5 boards are used without touch.
+bool boardHasTouch() { return false; }
+BoardEvent boardLightSleep() { return EVENT_BUTTON; }
+bool boardSecondTap() { return false; }
+void boardWaitTouchIdle() {}
+
 #endif

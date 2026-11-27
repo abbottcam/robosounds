@@ -51,6 +51,11 @@ static bool showFirstRunHint = false;
 static WebServer server(80);
 static DNSServer dns;
 static bool editMode = false;
+static bool awakeMode = false;   // tap-to-change-page: light sleep in loop()
+static bool routesAdded = false;
+static bool pageOpened = false;  // the phone has loaded the edit page
+static String editSsid, editPass;
+static int shownStatus = -1;
 static bool saveDone = false;
 static uint32_t editStartedAt = 0;
 static uint32_t lastActivityAt = 0;
@@ -66,6 +71,7 @@ static void loadDefaults() {
   config["set"] = "Zero Optiks Leica R";
   config["flip"] = false;
   config["invert"] = false;
+  config["tap"] = "double";
   JsonArray lenses = config["lenses"].to<JsonArray>();
   const char *demo[][3] = {
       {"19mm", "T3", "1'"},       {"24mm", "T3", "1'"},
@@ -139,6 +145,8 @@ static bool sanitizeInto(JsonDocument &in, JsonDocument &out) {
   out["set"] = clip(in["set"] | "", MAX_FIELD_CHARS);
   out["flip"] = in["flip"] | false;
   out["invert"] = in["invert"] | false;
+  String tap = in["tap"] | "double";
+  out["tap"] = (tap == "off" || tap == "single") ? tap : String("double");
 
   JsonArray lensesOut = out["lenses"].to<JsonArray>();
   for (JsonObject l : in["lenses"].as<JsonArray>()) {
@@ -195,6 +203,19 @@ static void showPage(uint8_t page) {
   boardShow(framebuffer);
 }
 
+// 0 = button only, 1 = single tap, 2 = double tap changes page.
+static int tapMode() {
+  if (!boardHasTouch()) return 0;
+  String t = config["tap"] | "double";
+  return t == "off" ? 0 : t == "single" ? 1 : 2;
+}
+
+static void nextPage() {
+  currentPage = (currentPage + 1) % PAGE_COUNT;
+  Serial.printf("[slate] showing page %d\n", currentPage);
+  showPage(currentPage);
+}
+
 static void goToSleep() {
   WiFi.mode(WIFI_OFF);
   boardSleep();
@@ -232,9 +253,20 @@ static String apPassword() {
   return String(buf);
 }
 
-static void showEditScreen(const String &ssid, const String &pass) {
+// 0 = waiting for phone, 1 = phone connected, 2 = edit page open.
+static int editStatus() {
+  if (WiFi.softAPgetStationNum() == 0) {
+    pageOpened = false;
+    return 0;
+  }
+  return pageOpened ? 2 : 1;
+}
+
+static void showEditScreen() {
+  static const char *STATUS[] = {"Waiting for phone...", "Phone connected", "Editing on phone"};
+  shownStatus = editStatus();
   gfx::begin(framebuffer, config["flip"] | false, config["invert"] | false);
-  renderEditScreen(ssid.c_str(), pass.c_str());
+  renderEditScreen(editSsid.c_str(), editPass.c_str(), STATUS[shownStatus], shownStatus > 0);
   boardShow(framebuffer);
 }
 
@@ -245,20 +277,29 @@ static void finishEditMode(bool saved) {
   WiFi.mode(WIFI_OFF);
   if (saved) currentPage = PAGE_LENS;
   showFirstRunHint = false;
+  editMode = false;
   showPage(currentPage);
+  if (tapMode()) {
+    awakeMode = true;  // back to the tap loop
+    return;
+  }
   goToSleep();
 }
 
 static void handleRoot() {
   lastActivityAt = millis();
+  pageOpened = true;
   server.sendHeader("Cache-Control", "no-store");
   server.send_P(200, "text/html", WEB_PAGE);
 }
 
 static void handleData() {
   lastActivityAt = millis();
+  pageOpened = true;
+  JsonDocument reply = config;
+  reply["hasTouch"] = boardHasTouch();  // the page shows tap options only then
   String out;
-  serializeJson(config, out);
+  serializeJson(reply, out);
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", out);
 }
@@ -293,21 +334,27 @@ static void handleRedirect() {
 
 static void startEditMode() {
   editMode = true;
-  String ssid = apName();
-  String pass = apPassword();
-  showEditScreen(ssid, pass);
+  awakeMode = false;
+  saveDone = false;
+  pageOpened = false;
+  editSsid = apName();
+  editPass = apPassword();
 
   WiFi.mode(WIFI_AP);
   WiFi.softAPConfig(IPAddress(192, 168, 4, 1), IPAddress(192, 168, 4, 1),
                     IPAddress(255, 255, 255, 0));
-  WiFi.softAP(ssid.c_str(), pass.c_str());
+  WiFi.softAP(editSsid.c_str(), editPass.c_str());
   dns.start(53, "*", IPAddress(192, 168, 4, 1));
 
-  server.on("/", HTTP_GET, handleRoot);
-  server.on("/data", HTTP_GET, handleData);
-  server.on("/save", HTTP_POST, handleSave);
-  server.onNotFound(handleRedirect);
+  if (!routesAdded) {
+    server.on("/", HTTP_GET, handleRoot);
+    server.on("/data", HTTP_GET, handleData);
+    server.on("/save", HTTP_POST, handleSave);
+    server.onNotFound(handleRedirect);
+    routesAdded = true;
+  }
   server.begin();
+  showEditScreen();
 
   editStartedAt = lastActivityAt = millis();
   buttonArmed = false;  // wait for the 3 s hold to be released first
@@ -324,6 +371,10 @@ SET_LOOP_TASK_STACK_SIZE(16 * 1024);
 
 void setup() {
   Serial.begin(115200);
+#if ARDUINO_USB_MODE && ARDUINO_USB_CDC_ON_BOOT
+  // On battery no computer reads the messages: never wait long for one.
+  Serial.setTxTimeoutMs(10);
+#endif
   esp_sleep_wakeup_cause_t wake = esp_sleep_get_wakeup_cause();
   // On a power-on or reset, give the computer a moment to open the USB serial
   // port so the start-up messages can be seen in the serial monitor.
@@ -364,27 +415,56 @@ void setup() {
 
   Serial.printf("[slate] showing page %d\n", currentPage);
   showPage(currentPage);
+  if (tapMode()) {
+    awakeMode = true;  // loop() light-sleeps and waits for taps
+    return;
+  }
   goToSleep();
+}
+
+// Tap-to-change-page mode: light sleep until the screen or button is used.
+static void tapLoop() {
+  BoardEvent ev = boardLightSleep();
+  if (ev == EVENT_BUTTON) {
+    if (heldForEdit()) {
+      startEditMode();
+      return;
+    }
+    nextPage();
+  } else if (ev == EVENT_TOUCH) {
+    if (tapMode() == 1 || boardSecondTap()) nextPage();
+  }
+  boardWaitTouchIdle();
 }
 
 void loop() {
   if (!editMode) {
-    goToSleep();
+    if (awakeMode) tapLoop();
+    else goToSleep();
     return;
   }
 
   dns.processNextRequest();
   server.handleClient();
 
+  // Update the status line when the phone connects, opens the page, or leaves.
+  if (editStatus() != shownStatus) showEditScreen();
+
   if (saveDone) {
     delay(300);  // let the "Saved" response reach the phone
     finishEditMode(true);
+    return;
   }
 
   if (!buttonDown()) buttonArmed = true;
   if (buttonArmed && buttonDown()) {
     delay(30);
-    if (buttonDown()) finishEditMode(false);
+    if (buttonDown()) {
+      finishEditMode(false);
+      boardWaitTouchIdle();
+      while (buttonDown()) delay(10);  // don't count this press again
+      return;
+    }
   }
 
   if (millis() - lastActivityAt > EDIT_TIMEOUT_MS ||

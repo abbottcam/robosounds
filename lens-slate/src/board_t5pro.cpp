@@ -25,12 +25,12 @@ struct ProPins {
   int sda, scl;
   int loraCs, loraRst;
   int sdCs;
-  int touchRst;
+  int touchRst, touchInt;
   int frontlight;
 };
 
-const ProPins H752_01 = {"H752-01", 39, 40, 46, 1, 12, 9, 11};
-const ProPins H752 = {"H752", 6, 5, 46, 43, 16, 41, 40};
+const ProPins H752_01 = {"H752-01", 39, 40, 46, 1, 12, 9, 3, 11};
+const ProPins H752 = {"H752", 6, 5, 46, 43, 16, 41, 15, 40};
 
 constexpr int PIN_BOOT_BUTTON = 0;  // the side button marked BOOT
 
@@ -46,6 +46,13 @@ const ProPins *pins = &H752_01;
 FASTEPD epaper;
 bool displayReady = false;
 bool displayFailed = false;
+bool wireStarted = false;
+
+void startWire() {
+  if (wireStarted) return;
+  Wire.begin(pins->sda, pins->scl);
+  wireStarted = true;
+}
 
 bool i2cDevicePresent(int sda, int scl, uint8_t addr) {
   Wire.begin(sda, scl);
@@ -88,12 +95,13 @@ void ensureDisplay() {
   if (pins == &H752) {
     Serial.println("[slate] display init: FastEPD LILYGO_T5PRO (H752)");
     rc = epaper.initPanel(BB_PANEL_LILYGO_T5PRO);
-    Wire.begin(pins->sda, pins->scl);
+    startWire();
   } else {
     // Same set-up as LilyGo's FastEPD examples for this board. FastEPD also
     // starts the I2C bus (39/40), which the fuel gauge shares.
     Serial.println("[slate] display init: FastEPD EPDIY_V7 (H752-01)");
     rc = epaper.initPanel(BB_PANEL_EPDIY_V7, 26666666);
+    wireStarted = true;  // FastEPD started I2C on 39/40
     if (rc == BBEP_SUCCESS) rc = epaper.setPanelSize(960, 540);
   }
   if (rc == BBEP_SUCCESS) rc = epaper.setMode(BB_MODE_4BPP);
@@ -119,7 +127,146 @@ bool readGauge(uint8_t cmd, int16_t &value) {
   return true;
 }
 
+// --- GT911 touch controller ------------------------------------------------
+
+constexpr uint16_t GT_STATUS = 0x814E;  // bit 7: new data, bits 0-3: touches
+bool touchStarted = false;
+uint8_t gtAddr = 0;  // 0x5D or 0x14, depending on how it came out of reset
+
+bool gtRead(uint16_t reg, uint8_t &v) {
+  Wire.beginTransmission(gtAddr);
+  Wire.write(reg >> 8);
+  Wire.write(reg & 0xFF);
+  if (Wire.endTransmission() != 0) return false;
+  if (Wire.requestFrom(gtAddr, (uint8_t)1) != 1) return false;
+  v = Wire.read();
+  return true;
+}
+
+void gtWrite(uint16_t reg, uint8_t v) {
+  Wire.beginTransmission(gtAddr);
+  Wire.write(reg >> 8);
+  Wire.write(reg & 0xFF);
+  Wire.write(v);
+  Wire.endTransmission();
+}
+
+// Takes the touch chip out of reset (it's parked in reset during deep sleep)
+// and finds its I2C address. Returns false if it doesn't answer.
+bool startTouch() {
+  if (touchStarted) return gtAddr != 0;
+  touchStarted = true;
+  startWire();
+  pinMode(pins->touchInt, INPUT);
+  pinMode(pins->touchRst, OUTPUT);
+  digitalWrite(pins->touchRst, LOW);
+  delay(10);
+  digitalWrite(pins->touchRst, HIGH);
+  delay(100);  // GT911 start-up time
+  for (uint8_t addr : {(uint8_t)0x5D, (uint8_t)0x14}) {
+    Wire.beginTransmission(addr);
+    if (Wire.endTransmission() == 0) {
+      gtAddr = addr;
+      break;
+    }
+  }
+  Serial.printf("[slate] touch controller %s\n", gtAddr ? "found" : "NOT found");
+  return gtAddr != 0;
+}
+
+// -1: nothing new since last call; otherwise the number of fingers down.
+int touchCount() {
+  uint8_t v;
+  if (!gtAddr || !gtRead(GT_STATUS, v) || !(v & 0x80)) return -1;
+  gtWrite(GT_STATUS, 0);  // tell the chip we've read this report
+  return v & 0x0F;
+}
+
 }  // namespace
+
+bool boardHasTouch() { return true; }
+
+void boardWaitTouchIdle() {
+  if (!startTouch()) return;
+  // The chip sends reports only while something changes; when it has been
+  // quiet for 150 ms and the last report said no fingers, the screen is free.
+  uint32_t t0 = millis(), lastReport = millis();
+  int fingers = 0;
+  while (millis() - t0 < 3000) {
+    int c = touchCount();
+    if (c >= 0) {
+      fingers = c;
+      lastReport = millis();
+    }
+    if (fingers == 0 && millis() - lastReport > 150) return;
+    delay(10);
+  }
+}
+
+bool boardSecondTap() {
+  if (!startTouch()) return false;
+  // Phase 1: the finger that woke us must lift within 600 ms (a long press
+  // isn't a tap). Phase 2: a new touch must arrive within 400 ms of that.
+  uint32_t t0 = millis();
+  bool lifted = false;
+  int fingers = 1;
+  while (millis() - t0 < 600) {
+    int c = touchCount();
+    if (c >= 0) fingers = c;
+    if (fingers == 0) {
+      lifted = true;
+      break;
+    }
+    delay(8);
+  }
+  if (!lifted) return false;
+  t0 = millis();
+  while (millis() - t0 < 400) {
+    if (touchCount() > 0) return true;
+    delay(8);
+  }
+  return false;
+}
+
+BoardEvent boardLightSleep() {
+  bool touchArmed = false;
+  int wakeLevel = 0;
+  if (startTouch()) {
+    boardWaitTouchIdle();
+    touchCount();  // clear any leftover report
+    // The interrupt line's resting level isn't documented the same way on
+    // every GT911 set-up, so measure it and wake on the opposite level.
+    int idle = digitalRead(pins->touchInt);
+    bool steady = true;
+    for (int i = 0; i < 10; i++) {
+      delay(5);
+      if (digitalRead(pins->touchInt) != idle) steady = false;
+    }
+    if (steady) {
+      wakeLevel = idle ? 0 : 1;
+      gpio_wakeup_enable((gpio_num_t)pins->touchInt,
+                         wakeLevel ? GPIO_INTR_HIGH_LEVEL : GPIO_INTR_LOW_LEVEL);
+      touchArmed = true;
+    }
+  }
+  gpio_wakeup_enable((gpio_num_t)PIN_BOOT_BUTTON, GPIO_INTR_LOW_LEVEL);
+  esp_sleep_enable_gpio_wakeup();
+  // If touch couldn't be armed (finger still on the screen), check again in
+  // a second rather than ignoring the screen until the button is pressed.
+  if (!touchArmed) esp_sleep_enable_timer_wakeup(1000000);
+
+  Serial.flush();
+  esp_light_sleep_start();
+
+  gpio_wakeup_disable((gpio_num_t)PIN_BOOT_BUTTON);
+  if (touchArmed) gpio_wakeup_disable((gpio_num_t)pins->touchInt);
+  esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
+
+  // A quick tap may be over by now, so go by what woke us, not by the finger.
+  if (digitalRead(PIN_BOOT_BUTTON) == LOW) return EVENT_BUTTON;
+  if (touchArmed && esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO) return EVENT_TOUCH;
+  return EVENT_NONE;
+}
 
 void boardBegin() {
   // Release the pins parked before sleeping (either revision's set; releasing
