@@ -317,8 +317,23 @@ static void startEditMode() {
 // Arduino entry points
 // ---------------------------------------------------------------------------
 
+RTC_DATA_ATTR uint32_t bootCount = 0;
+
+// Extra headroom for the main task (the default is 8 KB).
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+
 void setup() {
   Serial.begin(115200);
+  esp_sleep_wakeup_cause_t wake = esp_sleep_get_wakeup_cause();
+  // On a power-on or reset, give the computer a moment to open the USB serial
+  // port so the start-up messages can be seen in the serial monitor.
+  if (wake != ESP_SLEEP_WAKEUP_EXT0) {
+    uint32_t t0 = millis();
+    while (!Serial && millis() - t0 < 2000) delay(10);
+  }
+  bootCount++;
+  Serial.printf("\n[slate] boot #%lu, reset reason %d, wake cause %d\n",
+                (unsigned long)bootCount, (int)esp_reset_reason(), (int)wake);
 
   boardBegin();
 
@@ -335,7 +350,7 @@ void setup() {
     showFirstRunHint = true;
   }
 
-  bool wokeByButton = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT0;
+  bool wokeByButton = wake == ESP_SLEEP_WAKEUP_EXT0;
 
   if (wokeByButton) {
     if (heldForEdit()) {
@@ -347,6 +362,7 @@ void setup() {
     currentPage = PAGE_LENS;  // fresh power-on or reset
   }
 
+  Serial.printf("[slate] showing page %d\n", currentPage);
   showPage(currentPage);
   goToSleep();
 }

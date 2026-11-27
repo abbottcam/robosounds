@@ -55,16 +55,15 @@ Tick **White text on black** on the edit page for the inverted look:
    | Plain T5 4.7", ESP32-S3 version | `pio run -e T5-ePaper-S3 -t upload` |
    | Plain T5 4.7", original ESP32 version | `pio run -e T5-ePaper -t upload` |
 
-   The Pro's revision is printed on its circuit board. If the screen stays blank with the H752-01
-   build, try the H752 build.
+   On the Pro, either environment works: the firmware detects the revision (H752-01 or H752) at
+   power-on and prints it in the serial monitor.
 
 PlatformIO downloads the display library (FastEPD for the Pro, LilyGo-EPD47 for the plain T5) and
 ArduinoJson by itself. For the first upload the board may need to be in download mode:
 hold BOOT, press RST, release BOOT.
 
-**Status:** the screen layouts have been checked by rendering them on a computer (images above),
-but this firmware has not yet been compiled or run on real hardware. Expect to fix small things on
-the first build.
+**Serial monitor:** the firmware prints what it's doing (`[slate] ...` lines: board revision,
+display start-up, page shown, sleep). Open PlatformIO's serial monitor and press RST to see them.
 
 ## Files
 

@@ -18,11 +18,20 @@ static bool inflateBitmap(uint8_t *dst, unsigned long dstLen, const uint8_t *src
 #else
 #include "esp32/rom/miniz.h"
 #endif
+// The decompressor's working state is about 11 KB: far too big for the task
+// stack (tinfl_decompress_mem_to_mem() puts it there and overflows it), so it
+// lives here, allocated once.
+static tinfl_decompressor inflator;
+
 static bool inflateBitmap(uint8_t *dst, unsigned long dstLen, const uint8_t *src,
                           unsigned long srcLen) {
-  size_t n = tinfl_decompress_mem_to_mem(dst, dstLen, src, srcLen,
-                                         TINFL_FLAG_PARSE_ZLIB_HEADER);
-  return n != TINFL_DECOMPRESS_MEM_TO_MEM_FAILED;
+  tinfl_init(&inflator);
+  size_t inLen = srcLen;
+  size_t outLen = dstLen;
+  tinfl_status status = tinfl_decompress(
+      &inflator, src, &inLen, dst, dst, &outLen,
+      TINFL_FLAG_PARSE_ZLIB_HEADER | TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF);
+  return status == TINFL_STATUS_DONE && outLen == dstLen;
 }
 #endif
 
