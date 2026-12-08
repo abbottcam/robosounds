@@ -28,9 +28,16 @@ String boardBattery() {
   return String(pct) + "%";
 }
 
+// Black/white wipes before each page. LilyGo's epd_clear() does 4, which
+// flashes a lot and is slow; 2 is usually enough for text and lines. Raise it
+// (3 or 4) if faint traces of the previous page remain ("ghosting").
+#ifndef SLATE_T5_CLEAR_CYCLES
+#define SLATE_T5_CLEAR_CYCLES 2
+#endif
+
 void boardShow(const uint8_t *framebuffer) {
   epd_poweron();
-  epd_clear();
+  epd_clear_area_cycles(epd_full_screen(), SLATE_T5_CLEAR_CYCLES, 50);
   epd_draw_grayscale_image(epd_full_screen(), (uint8_t *)framebuffer);
   epd_poweroff_all();
 }
