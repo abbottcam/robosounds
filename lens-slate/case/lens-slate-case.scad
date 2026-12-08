@@ -164,7 +164,9 @@ module back() {
       // tray: floor + walls up to the front's skirt
       difference() {
         shell_block(floor_z, -skirt);
-        inner_block(floor_z + back_t, 0);
+        // The wall comes in under the lip (fit + lip_t), so the lip is
+        // printed on top of it rather than floating beside it.
+        inner_block(floor_z + back_t, 0, -fit - lip_t);
       }
       // lip: slides up inside the front walls, top supports the board's edge
       difference() {
@@ -182,8 +184,9 @@ module back() {
     usb_opening();
     // lip cut-outs where parts sit at the board edge
     translate([-clear - 2, usb_y - usb_open_w / 2, -skirt - 1]) cube([3, usb_open_w, skirt + 2]);
+    // (deep enough to clear the button bodies, which hang below the board)
     for (x = [btn_rst_x, btn_boot_x, btn_user_x])
-      translate([x - tab_w / 2, -clear - 2, -skirt - 1]) cube([tab_w, 3, skirt + 2]);
+      translate([x - tab_w / 2, -clear - 2, -skirt - 3]) cube([tab_w, 3 + fit + lip_t, skirt + 4]);
   }
 }
 
