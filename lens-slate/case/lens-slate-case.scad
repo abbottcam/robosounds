@@ -10,8 +10,9 @@
 // the window lines up with the screen before printing the full case.
 //
 // Coordinates: x along the board's length from the USB-C end (x = 0) to the
-// screen-cable end; y across from the button edge (y = 0); z up towards the
-// viewer, with z = 0 at the underside of the circuit board.
+// far end; y across from the button edge (y = 0); z up towards the
+// viewer, with z = 0 at the underside of the circuit board. The screen's
+// ribbon-cable end (wide border) is at the USB-C end.
 //
 // Sources: board outline and button positions from LilyGo's EPD47-S3.dxf
 // (matched against a photo of the V2.3 board); screen outline and visible
@@ -24,20 +25,23 @@
 part = "assembly";
 
 /* [Board] */
-board_l = 118.1;       // length (DXF outline 118.1)
-board_w = 63.1;        // width  (DXF outline 63.1)
+board_l = 118.3;       // length (measured 118.29; DXF outline 118.1)
+board_w = 63.2;        // width  (measured 63.13-63.27; DXF outline 63.1)
 pcb_t = 1.6;           // MEASURE: board thickness
 
 /* [Screen] */
 panel_l = 113.9;       // datasheet outline
 panel_w = 62.5;
 panel_t = 0.9;         // datasheet 0.87
-panel_off_x = 3.2;     // MEASURE: gap from the board's USB-C end to the screen glass
+panel_off_x = 4.4;     // gap from the board's USB-C end to the screen glass: the
+                       // glass looks flush with the far end, 118.3 - 113.9 = 4.4
 panel_off_y = 0.3;     // MEASURE: gap from the button edge to the screen glass
 aa_l = 103.68;         // visible area (datasheet)
 aa_w = 58.32;
-aa_border_x = 1.2;     // datasheet: visible area starts 1.2 mm in from the
-                       // glass end away from the cable (the USB-C end)
+aa_border_usb = 9.02;  // the screen's cable end, with the wide border printed
+                       // "LILYGO", is at the USB-C end (seen on the real board).
+                       // Datasheet: 113.9 - 103.68 - 1.2 = 9.02 mm on that end,
+                       // 1.2 mm on the other.
 window_margin = 0.6;   // extra opening around the visible area
 
 /* [Back side] */
@@ -58,7 +62,8 @@ back_t = 1.2;          // floor (flat, for the Velcro)
 clear = 0.3;           // gap around board and screen
 fit = 0.15;            // gap between the back lip and the front walls
 skirt = 2.0;           // how far the front walls reach below the board
-cable_clear = 1.5;     // extra room at the cable end for the screen's ribbon fold
+cable_clear = 1.0;     // extra room at the USB-C end, where the screen's ribbon
+                       // cable folds round the board edge
 corner_r = 3;
 
 /* [Openings] */
@@ -84,7 +89,7 @@ inner_l = board_l + 2 * clear + cable_clear;
 inner_w = board_w + 2 * clear;
 outer_l = inner_l + 2 * wall;
 outer_w = inner_w + 2 * wall;
-x0 = -clear - wall;            // outer left edge (USB-C end)
+x0 = -clear - cable_clear - wall;  // outer left edge (USB-C end)
 y0 = -clear - wall;
 top_z = pcb_t + panel_t + front_t;
 cavity = max(parts_h, under_battery + battery_t + battery_gap);
@@ -107,12 +112,12 @@ module shell_block(z1, z2) {
 
 // The space the board, screen and walls' inner faces enclose.
 module inner_block(z1, z2, grow = 0) {
-  translate([-clear - grow, -clear - grow, z1])
+  translate([-clear - cable_clear - grow, -clear - grow, z1])
     rounded_box(inner_l + 2 * grow, inner_w + 2 * grow, z2 - z1, max(0.5, corner_r - wall));
 }
 
 module window() {
-  wx = panel_off_x + aa_border_x - window_margin;
+  wx = panel_off_x + aa_border_usb - window_margin;
   wy = panel_off_y + (panel_w - aa_w) / 2 - window_margin;
   translate([wx, wy, top_z - front_t - 1])
     cube([aa_l + 2 * window_margin, aa_w + 2 * window_margin, front_t + 2]);
@@ -183,7 +188,8 @@ module back() {
     }
     usb_opening();
     // lip cut-outs where parts sit at the board edge
-    translate([-clear - 2, usb_y - usb_open_w / 2, -skirt - 1]) cube([3, usb_open_w, skirt + 2]);
+    translate([-clear - cable_clear - 2, usb_y - usb_open_w / 2, -skirt - 1])
+      cube([3 + fit + lip_t, usb_open_w, skirt + 2]);
     // (deep enough to clear the button bodies, which hang below the board)
     for (x = [btn_rst_x, btn_boot_x, btn_user_x])
       translate([x - tab_w / 2, -clear - 2, -skirt - 3]) cube([tab_w, 3 + fit + lip_t, skirt + 4]);
