@@ -8,6 +8,17 @@ For the board with the **battery socket and both 4-pin sockets removed**, a **50
 Default size: **123 × 66.5 × 12.4 mm**. That uses cautious guesses; with real measurements it
 usually gets thinner (see below).
 
+## Bambu Studio project
+
+`lens-slate-case.3mf` has all three parts laid out on one 256 × 256 mm plate (P2S / P1 / X1),
+each as a separate object. Open it in Bambu Studio, pick your filament and plate, and slice. To
+print only some parts, select the others in the object list and delete them (or right-click
+→ disable). Rebuild it after re-exporting the STLs with:
+
+```
+python3 tools/make_3mf.py lens-slate-case.3mf "Front frame=stl/front.stl" "Back tray=stl/back.stl" "Window test=stl/window_test.stl"
+```
+
 ## Parts (in `stl/`)
 
 | File | What it is | Print |

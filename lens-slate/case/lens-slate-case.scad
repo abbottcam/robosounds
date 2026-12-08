@@ -146,7 +146,9 @@ module front() {
         cube([tab_slot, wall + 2, skirt + 1 + pcb_t * 0.6]);
     // snap dimples for the back lip
     for (x = [outer_l * 0.25, outer_l * 0.75], side = [0, 1])
-      translate([x0 + x, side ? inner_w - clear : -clear, -skirt / 2])
+      // centre nudged 0.1 mm into the wall: a sphere centred exactly on the
+      // face leaves edges shared by four faces, which slicers flag as errors
+      translate([x0 + x, side ? inner_w - clear + 0.1 : -clear - 0.1, -skirt / 2])
         sphere(d = 1.2);
   }
   // nub on the inside of the tab, pressing the button
@@ -171,8 +173,8 @@ module back() {
       }
       // snap bumps
       for (x = [outer_l * 0.25, outer_l * 0.75], side = [0, 1])
-        translate([x0 + x, side ? inner_w - clear - fit : -clear + fit, -skirt / 2])
-          sphere(d = 1.0);
+        translate([x0 + x, side ? inner_w - clear - fit - 0.1 : -clear + fit + 0.1, -skirt / 2])
+          sphere(d = 1.2);  // nudged into the lip like the dimples; same 0.5 mm reach
       // battery locating ribs (low, so the cell can't slide)
       for (dx = [-1.2, battery_l + 0.2])
         translate([battery_x + dx, battery_y, floor_z + back_t]) cube([1, battery_w, 1.2]);
