@@ -67,14 +67,14 @@ fold_w = 36;           // width of the pocket across the board (fold is ~29 mm, 
 fold_clear = 0.2;
 back_t = 1.2;          // floor (flat, for the Velcro)
 clear = 0.3;           // gap around board and screen
-fit = 0.05;            // gap between the back lip and the front walls (0.15 was
-                       // very loose on a Bambu P2S print)
+fit = 0.0;             // gap between the back lip and the front walls (on a
+                       // Bambu P2S: 0.15 very loose, 0.05 still a bit loose)
 skirt = 2.0;           // how far the front walls reach below the board
 cable_clear = 1.0;     // extra room at the USB-C end, where the screen's ribbon
                        // cable folds round the board edge
 corner_r = 3;
 
-bump_d = 1.4;          // click bumps on the back lip (reach = bump_d/2 - 0.1)
+bump_d = 1.6;          // click bumps on the back lip (reach = bump_d/2 - 0.1)
 
 /* [Openings] */
 usb_y = 23.7;          // USB-C centre, from the button edge
