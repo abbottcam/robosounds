@@ -11,13 +11,14 @@ screen together are 4.04 mm thick, and the screen's ribbon-cable fold at the USB
 
 ## Bambu Studio project
 
-`lens-slate-case.3mf` has all three parts laid out on one 256 × 256 mm plate (P2S / P1 / X1),
-each as a separate object. Open it in Bambu Studio, pick your filament and plate, and slice. To
+`lens-slate-case.3mf` has the front frame, back tray and two push-buttons (one spare) laid out on
+one 256 × 256 mm plate (P2S / P1 / X1), each as a separate object. The window test isn't
+included (the window position is confirmed); its STL is still in `stl/` if you change the window. Open it in Bambu Studio, pick your filament and plate, and slice. To
 print only some parts, select the others in the object list and delete them (or right-click
 → disable). Rebuild it after re-exporting the STLs with:
 
 ```
-python3 tools/make_3mf.py lens-slate-case.3mf "Front frame=stl/front.stl" "Back tray=stl/back.stl" "Button=stl/button.stl" "Button (spare)=stl/button.stl" "Window test=stl/window_test.stl"
+python3 tools/make_3mf.py lens-slate-case.3mf "Front frame=stl/front.stl" "Back tray=stl/back.stl" "Button=stl/button.stl" "Button (spare)=stl/button.stl"
 ```
 
 ## Parts (in `stl/`)
