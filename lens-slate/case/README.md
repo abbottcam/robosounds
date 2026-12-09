@@ -5,8 +5,9 @@ For the board with the **battery socket and both 4-pin sockets removed**, a **50
 
 ![Case parts](preview.png)
 
-Default size: **123 × 66.5 × 12.4 mm**. That uses cautious guesses; with real measurements it
-usually gets thinner (see below).
+Size: **122.7 × 66.6 × 14.1 mm**, using measurements from the real board (V2.4): the board and
+screen together are 4.04 mm thick, and the screen's ribbon-cable fold at the USB-C end stands
+0.6 mm proud of the glass (the front frame has a pocket for it).
 
 ## Bambu Studio project
 
@@ -55,7 +56,7 @@ Open `lens-slate-case.scad` in [OpenSCAD](https://openscad.org) (free). The valu
 
 | Setting | What to measure |
 |---|---|
-| `pcb_t` | Board thickness |
+| `stack_t` | Back of the board to the top of the screen glass (measured 4.04) |
 | `panel_off_x` | Gap from the board's USB-C end to the screen glass |
 | `panel_off_y` | Gap from the button edge to the screen glass |
 | `parts_h` | Tallest part on the back once the sockets are off |

@@ -27,12 +27,14 @@ part = "assembly";
 /* [Board] */
 board_l = 118.3;       // length (measured 118.29; DXF outline 118.1)
 board_w = 63.2;        // width  (measured 63.13-63.27; DXF outline 63.1)
-pcb_t = 1.6;           // MEASURE: board thickness
+pcb_t = 1.6;           // board thickness (standard; only the total below matters)
+stack_t = 4.04;        // measured: back of the board to the top of the screen
+                       // glass (the screen sits on a layer of mounting foam)
 
 /* [Screen] */
 panel_l = 113.9;       // datasheet outline
 panel_w = 62.5;
-panel_t = 0.9;         // datasheet 0.87
+panel_t = stack_t - pcb_t;  // screen glass + its mounting foam
 panel_off_x = 4.4;     // gap from the board's USB-C end to the screen glass: the
                        // glass looks flush with the far end, 118.3 - 113.9 = 4.4
 panel_off_y = 0.3;     // MEASURE: gap from the button edge to the screen glass
@@ -57,7 +59,12 @@ battery_gap = 0.5;     // room for the cell to swell a little with age
 
 /* [Case] */
 wall = 1.4;            // side walls
-front_t = 1.2;         // plate over the screen border
+front_t = 1.4;         // plate over the screen border
+// The screen's ribbon cable folds round the board edge at the USB-C end and
+// stands proud of the glass; a pocket under the plate clears it.
+fold_h = 0.6;          // measured: 4.64 (back of board to top of fold) - 4.04
+fold_w = 36;           // width of the pocket across the board (fold is ~29 mm, centred)
+fold_clear = 0.2;
 back_t = 1.2;          // floor (flat, for the Velcro)
 clear = 0.3;           // gap around board and screen
 fit = 0.15;            // gap between the back lip and the front walls
@@ -125,6 +132,13 @@ module inner_block(z1, z2, grow = 0) {
     rounded_box(inner_l + 2 * grow, inner_w + 2 * grow, z2 - z1, max(0.5, corner_r - wall));
 }
 
+// Pocket under the front plate at the USB-C end, over the cable fold: from
+// the end wall to where the glass starts, centred across the board.
+module fold_pocket() {
+  translate([-clear - cable_clear - 0.01, (board_w - fold_w) / 2, top_z - front_t - 0.01])
+    cube([clear + cable_clear + panel_off_x + 0.01, fold_w, fold_h + fold_clear + 0.01]);
+}
+
 module window() {
   wx = panel_off_x + aa_border_usb - window_margin;
   wy = panel_off_y + (panel_w - aa_w) / 2 - window_margin;
@@ -170,6 +184,7 @@ module front() {
     // room for screen + board (walls wrap them)
     inner_block(-skirt - 1, top_z - front_t);
     window();
+    fold_pocket();
     usb_opening();
     pin_hole(btn_rst_x);
     pin_hole(btn_boot_x);
