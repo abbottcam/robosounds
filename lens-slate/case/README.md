@@ -16,7 +16,7 @@ print only some parts, select the others in the object list and delete them (or 
 → disable). Rebuild it after re-exporting the STLs with:
 
 ```
-python3 tools/make_3mf.py lens-slate-case.3mf "Front frame=stl/front.stl" "Back tray=stl/back.stl" "Window test=stl/window_test.stl"
+python3 tools/make_3mf.py lens-slate-case.3mf "Front frame=stl/front.stl" "Back tray=stl/back.stl" "Button=stl/button.stl" "Button (spare)=stl/button.stl" "Window test=stl/window_test.stl"
 ```
 
 ## Parts (in `stl/`)
@@ -24,8 +24,9 @@ python3 tools/make_3mf.py lens-slate-case.3mf "Front frame=stl/front.stl" "Back 
 | File | What it is | Print |
 |---|---|---|
 | `window_test.stl` | Just the front plate (about 15 min) | **Print this first** and lay it on the screen: the opening should frame the picture evenly |
-| `front.stl` | Frame over the screen, with the button tab | Face down, no supports |
+| `front.stl` | Frame over the screen | Face down, no supports |
 | `back.stl` | Tray with the flat back | Floor down, no supports |
+| `button.stl` | Push-button for the page / edit button (print 2, they're tiny) | Standing up, as exported |
 
 Suggested settings: PETG (better for the flexible button tab and for heat in a car) or PLA,
 0.2 mm layers, 3 walls, 20% infill.
@@ -37,12 +38,15 @@ Suggested settings: PETG (better for the flexible button tab and for heat in a c
    other wire's end taped. Hot glue or Kapton tape over the joints for strain relief.
 3. Place the battery in the back tray between the two ribs (a small piece of double-sided foam
    tape holds it; don't clamp it).
-4. Lay the board and screen into the front frame, screen down.
-5. Press the back on. Small bumps click into dimples to hold it.
-6. Velcro on the back.
+4. Lay the front frame face down and drop the **button** into its hole in the side wall from
+   the inside, collar inwards (the collar stops it falling out).
+5. Lay the board and screen into the front frame, screen down.
+6. Press the back on. Small bumps click into dimples to hold it.
+7. Velcro on the back.
 
-**Buttons:** the flexible tab on the side is the page / edit button (IO21). The two small holes
-next to it are RESET and BOOT. Press those with a paperclip (you only need BOOT for uploads).
+**Buttons:** the printed push-button on the side presses SENSOP_VN, the page / edit button
+(IO21). The two small holes next to it are REST and STR_IO0 (BOOT). Press those with a paperclip
+(you only need BOOT for uploads).
 
 ## Measure these, then re-export
 
@@ -57,6 +61,7 @@ Open `lens-slate-case.scad` in [OpenSCAD](https://openscad.org) (free). The valu
 | `parts_h` | Tallest part on the back once the sockets are off |
 | `under_battery` | Tallest part under where the battery sits |
 | `btn_z` | Height of the button plungers below the board |
+| `btn_protrude` | How far the SENSOP_VN plunger sticks out past the board edge (0 = flush) |
 
 Change a value, press F6, then **File → Export → STL**. Or from the command line:
 

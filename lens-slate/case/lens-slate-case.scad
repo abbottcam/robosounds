@@ -20,7 +20,7 @@
 // check them on the real board and edit here.
 //
 // Export a part: openscad -D 'part="front"' -o front.stl lens-slate-case.scad
-//                (part = "front", "back", "window_test" or "assembly")
+//                (part = "front", "back", "button", "window_test" or "assembly")
 
 part = "assembly";
 
@@ -76,10 +76,19 @@ btn_boot_x = 40.6;     // STR_IO0 (BOOT), pin hole: only needed for uploads
 btn_user_x = 48.8;     // SENSOR_VN (IO21): page flip / hold for edit mode
 btn_z = -1.4;          // MEASURE: button plunger height (below the board)
 pin_hole_d = 1.8;
-tab_w = 7;             // flexible button tab in the front wall
-tab_slot = 0.6;
-nub_d = 2.2;           // the nub that presses the button
-nub_h = 0.9;
+tab_w = 7;             // width of the gaps cut in the back lip at the buttons
+// Push-button for SENSOR_VN: a printed pin through the side wall. A collar
+// sits in a recess on the inside of the wall so it can't fall out.
+btn_protrude = 0.0;    // MEASURE: how far the button plunger sticks out past
+                       // the board edge (0 = flush, negative = set back)
+btn_shaft_d = 2.6;     // pin shaft
+btn_hole_d = 3.0;      // hole in the wall
+btn_collar_d = 4.0;    // collar on the inside
+btn_collar_t = 0.6;
+btn_recess_d = 4.5;    // recess for the collar, cut into the wall's inside
+btn_recess = 0.8;      // recess depth (collar thickness + room to move)
+btn_cap = 1.2;         // how far the pin sticks out of the case
+btn_rest_gap = 0.1;    // gap between pin tip and plunger at rest
 
 $fn = 48;
 
@@ -134,6 +143,25 @@ module pin_hole(x) {
   translate([x, y0 - 1, btn_z]) rotate([-90, 0, 0]) cylinder(d = pin_hole_d, h = wall + 3);
 }
 
+// Hole + inside recess for the push-button. It crosses the joint between
+// the two parts, so it is cut from both.
+module button_hole() {
+  translate([btn_user_x, y0 - 1, btn_z]) rotate([-90, 0, 0])
+    cylinder(d = btn_hole_d, h = wall + 2);
+  translate([btn_user_x, -clear - btn_recess, btn_z]) rotate([-90, 0, 0])
+    cylinder(d = btn_recess_d, h = btn_recess + 0.01);
+}
+
+// The push-button, standing on its outer end for printing. From the outside
+// in: cap + shaft through the wall, collar, tip that reaches the plunger.
+module button_pin() {
+  shaft = btn_cap + wall - btn_recess;                        // outside face to recess floor
+  tip = max(0.2, clear + btn_recess - btn_collar_t - btn_protrude - btn_rest_gap);
+  cylinder(d = btn_shaft_d, h = shaft);
+  translate([0, 0, shaft]) cylinder(d = btn_collar_d, h = btn_collar_t);
+  translate([0, 0, shaft + btn_collar_t]) cylinder(d = btn_shaft_d, h = tip);
+}
+
 // --- FRONT -------------------------------------------------------------------
 
 module front() {
@@ -145,10 +173,7 @@ module front() {
     usb_opening();
     pin_hole(btn_rst_x);
     pin_hole(btn_boot_x);
-    // flexible tab for the user button: two slots up from the bottom edge
-    for (s = [-1, 1])
-      translate([btn_user_x + s * tab_w / 2 - tab_slot / 2, y0 - 1, -skirt - 1])
-        cube([tab_slot, wall + 2, skirt + 1 + pcb_t * 0.6]);
+    button_hole();
     // snap dimples for the back lip
     for (x = [outer_l * 0.25, outer_l * 0.75], side = [0, 1])
       // centre nudged 0.1 mm into the wall: a sphere centred exactly on the
@@ -156,9 +181,6 @@ module front() {
       translate([x0 + x, side ? inner_w - clear + 0.1 : -clear - 0.1, -skirt / 2])
         sphere(d = 1.2);
   }
-  // nub on the inside of the tab, pressing the button
-  translate([btn_user_x, -clear, btn_z]) rotate([-90, 0, 0])
-    cylinder(d = nub_d, h = nub_h + clear);
 }
 
 // --- BACK --------------------------------------------------------------------
@@ -187,6 +209,7 @@ module back() {
         translate([battery_x + dx, battery_y, floor_z + back_t]) cube([1, battery_w, 1.2]);
     }
     usb_opening();
+    button_hole();
     // lip cut-outs where parts sit at the board edge
     translate([-clear - cable_clear - 2, usb_y - usb_open_w / 2, -skirt - 1])
       cube([3 + fit + lip_t, usb_open_w, skirt + 2]);
@@ -208,7 +231,9 @@ module window_test() {
 if (part == "front") rotate([180, 0, 0]) front();        // print face down
 else if (part == "back") back();                         // print floor down
 else if (part == "window_test") window_test();
-else {                                                   // assembly preview
+else if (part == "button") button_pin();                 // print standing up
+else if (part == "assembly") {                           // assembly preview
   color("dimgray") front();
   color("silver") translate([0, 0, -6]) back();
+  color("orange") translate([btn_user_x, y0 - btn_cap, btn_z]) rotate([-90, 0, 0]) button_pin();
 }
