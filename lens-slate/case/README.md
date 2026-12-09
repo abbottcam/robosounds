@@ -28,7 +28,7 @@ python3 tools/make_3mf.py lens-slate-case.3mf "Front frame=stl/front.stl" "Back 
 | `window_test.stl` | Just the front plate (about 15 min) | **Print this first** and lay it on the screen: the opening should frame the picture evenly |
 | `front.stl` | Frame over the screen | Face down, no supports |
 | `back.stl` | Tray with the flat back | Floor down, no supports |
-| `button.stl` | Push-button for the page / edit button (print 2, they're tiny) | Standing up, as exported |
+| `button.stl` | Push-button for the page / edit button (5.6 mm, stands 1.5 mm proud; print 2) | Standing up, as exported |
 
 Suggested settings: PETG (better for the flexible button tab and for heat in a car) or PLA,
 0.2 mm layers, 3 walls, 20% infill.

@@ -94,13 +94,14 @@ btn_gap_w = 5;         // width of the gaps cut in the back lip at the buttons
 // sits in a recess on the inside of the wall so it can't fall out.
 btn_protrude = 0.0;    // MEASURE: how far the button plunger sticks out past
                        // the board edge (0 = flush, negative = set back)
-btn_shaft_d = 2.6;     // pin shaft
-btn_hole_d = 3.0;      // hole in the wall
-btn_collar_d = 4.0;    // collar on the inside
+btn_shaft_d = 5.6;     // the part you press (and the shaft through the wall)
+btn_hole_d = 6.0;      // hole in the wall
+btn_tip_d = 2.6;       // tip that presses the board's button
+btn_collar_d = 7.5;    // collar on the inside
 btn_collar_t = 0.6;
-btn_recess_d = 4.5;    // recess for the collar, cut into the wall's inside
+btn_recess_d = 8.0;    // recess for the collar, cut into the wall's inside
 btn_recess = 0.8;      // recess depth (collar thickness + room to move)
-btn_cap = 1.2;         // how far the pin sticks out of the case
+btn_cap = 1.5;         // how far the button stands out of the case
 btn_rest_gap = 0.1;    // gap between pin tip and plunger at rest
 
 $fn = 48;
@@ -179,7 +180,7 @@ module button_pin() {
   tip = max(0.2, clear + btn_recess - btn_collar_t - btn_protrude - btn_rest_gap);
   cylinder(d = btn_shaft_d, h = shaft);
   translate([0, 0, shaft]) cylinder(d = btn_collar_d, h = btn_collar_t);
-  translate([0, 0, shaft + btn_collar_t]) cylinder(d = btn_shaft_d, h = tip);
+  translate([0, 0, shaft + btn_collar_t]) cylinder(d = btn_tip_d, h = tip);
 }
 
 // --- FRONT -------------------------------------------------------------------
@@ -244,8 +245,11 @@ module back() {
     // Gaps in the lip for the button bodies (which hang below the board).
     // They start at the inside face of the wall, so the outside stays solid;
     // the buttons are reached through the front frame's holes.
-    for (x = [btn_rst_x, btn_boot_x, btn_user_x])
+    for (x = [btn_rst_x, btn_boot_x])
       translate([x - btn_gap_w / 2, -clear, -skirt - 3]) cube([btn_gap_w, fit + lip_t + 1, skirt + 4]);
+    // the push-button's gap is wider and deeper, so its collar can move in
+    translate([btn_user_x - (btn_recess_d + 1) / 2, -clear, btn_z - btn_recess_d / 2 - 0.5])
+      cube([btn_recess_d + 1, fit + lip_t + 1, btn_recess_d + 1]);
   }
 }
 
