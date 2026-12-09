@@ -76,7 +76,7 @@ btn_boot_x = 40.6;     // STR_IO0 (BOOT), pin hole: only needed for uploads
 btn_user_x = 48.8;     // SENSOR_VN (IO21): page flip / hold for edit mode
 btn_z = -1.4;          // MEASURE: button plunger height (below the board)
 pin_hole_d = 1.8;
-tab_w = 7;             // width of the gaps cut in the back lip at the buttons
+btn_gap_w = 5;         // width of the gaps cut in the back lip at the buttons
 // Push-button for SENSOR_VN: a printed pin through the side wall. A collar
 // sits in a recess on the inside of the wall so it can't fall out.
 btn_protrude = 0.0;    // MEASURE: how far the button plunger sticks out past
@@ -213,9 +213,11 @@ module back() {
     // lip cut-outs where parts sit at the board edge
     translate([-clear - cable_clear - 2, usb_y - usb_open_w / 2, -skirt - 1])
       cube([3 + fit + lip_t, usb_open_w, skirt + 2]);
-    // (deep enough to clear the button bodies, which hang below the board)
+    // Gaps in the lip for the button bodies (which hang below the board).
+    // They start at the inside face of the wall, so the outside stays solid;
+    // the buttons are reached through the front frame's holes.
     for (x = [btn_rst_x, btn_boot_x, btn_user_x])
-      translate([x - tab_w / 2, -clear - 2, -skirt - 3]) cube([tab_w, 3 + fit + lip_t, skirt + 4]);
+      translate([x - btn_gap_w / 2, -clear, -skirt - 3]) cube([btn_gap_w, fit + lip_t + 1, skirt + 4]);
   }
 }
 
