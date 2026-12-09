@@ -74,7 +74,10 @@ cable_clear = 1.0;     // extra room at the USB-C end, where the screen's ribbon
                        // cable folds round the board edge
 corner_r = 3;
 
-bump_d = 1.6;          // click bumps on the back lip (reach = bump_d/2 - 0.1)
+bump_d = 1.6;
+// Click points on the short ends (across the width, from the button edge),
+// kept clear of the USB-C opening (usb_y +/- usb_open_w / 2).
+end_snap_y = [board_w * 0.18, board_w * 0.82];          // click bumps on the back lip (reach = bump_d/2 - 0.1)
 
 /* [Openings] */
 usb_y = 23.7;          // USB-C centre, from the button edge
@@ -198,6 +201,10 @@ module front() {
       // face leaves edges shared by four faces, which slicers flag as errors
       translate([x0 + x, side ? inner_w - clear + 0.1 : -clear - 0.1, -skirt / 2])
         sphere(d = 1.2);
+    // and on the two short ends
+    for (y = end_snap_y, end = [0, 1])
+      translate([end ? board_l + clear + 0.1 : -clear - cable_clear - 0.1, y, -skirt / 2])
+        sphere(d = 1.2);
   }
 }
 
@@ -222,6 +229,9 @@ module back() {
       for (x = [outer_l * 0.25, outer_l * 0.75], side = [0, 1])
         translate([x0 + x, side ? inner_w - clear - fit - 0.1 : -clear + fit + 0.1, -skirt / 2])
           sphere(d = bump_d);  // nudged 0.1 mm into the lip like the dimples
+      for (y = end_snap_y, end = [0, 1])
+        translate([end ? board_l + clear - fit - 0.1 : -clear - cable_clear + fit + 0.1, y, -skirt / 2])
+          sphere(d = bump_d);
       // battery locating ribs (low, so the cell can't slide)
       for (dx = [-1.2, battery_l + 0.2])
         translate([battery_x + dx, battery_y, floor_z + back_t]) cube([1, battery_w, 1.2]);
