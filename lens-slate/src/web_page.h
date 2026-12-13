@@ -39,6 +39,8 @@ static const char WEB_PAGE[] PROGMEM = R"rawliteral(<!doctype html>
   .add { border:1px dashed var(--line); background:transparent; color:var(--ink); border-radius:8px;
          width:100%; padding:10px; font:inherit; margin-top:4px; }
   .add:disabled { opacity:.4; }
+  .filebtn { display:block; text-align:center; cursor:pointer; }
+  .tip.note { color:var(--ink); }
   .count { float:right; font-weight:400; }
   .bar { position:fixed; left:0; right:0; bottom:0; padding:12px 16px calc(12px + env(safe-area-inset-bottom));
          background:var(--bg); border-top:1px solid var(--line); display:flex; gap:12px; align-items:center; }
@@ -73,6 +75,12 @@ static const char WEB_PAGE[] PROGMEM = R"rawliteral(<!doctype html>
   <div id="lenses"></div>
   <button class="add" id="addLens">+ Add lens</button>
   <button class="add" id="copyDia" type="button">Use the first &Oslash; for every lens</button>
+  <div class="two">
+    <label class="add filebtn">Load ARRI lens files<input type="file" id="tabReplace" multiple hidden></label>
+    <label class="add filebtn">Add lens files<input type="file" id="tabAdd" multiple hidden></label>
+  </div>
+  <p class="tip" id="tabMsg">Lens files (.tab) from a Hi-5 or WCU-4 fill in each lens and its close focus.
+  &ldquo;Load&rdquo; replaces the list; &ldquo;Add&rdquo; keeps it.</p>
   <p class="tip">If every lens has the same &Oslash; it's shown once, in one tall cell like a printed card.
   Leave &Oslash; empty to hide that column. Type 1/4, 1/2 or 3/4 and it becomes &frac14; &frac12; &frac34;.</p>
 </div>
@@ -202,6 +210,98 @@ $('addLens').onclick = () => addLens();
 $('addCrew').onclick = () => addCrew();
 $('addCast').onclick = () => addCast();
 $('addGap').onclick = () => addCast({ gap: true });
+// --- ARRI lens files (.tab) from a Hi-5 / WCU-4 ---------------------------
+// Layout (worked out from Canon FD files): focal length as a 16-bit number at
+// byte 0x22; then 0x01 and three text fields (lens name, serial, maker); then
+// the focus calibration as a stream of 4-bit codes: 'f' + type (9 first, then
+// 7) + 4 digits of motor position + the scale mark, where digits before 'b'
+// are feet, digits after it inches, and 'd' pads to a whole byte. The last
+// mark is the close focus. T-stop and front diameter aren't in the file.
+function parseLensFile(buf) {
+  const d = new Uint8Array(buf);
+  if (d.length < 0x30 || d[0] !== 0x0e || d[1] !== 0x5b) throw new Error('not an ARRI lens file');
+  const focal = (d[0x22] << 8) | d[0x23];
+  let i = 0x25;
+  const text = [];
+  for (let k = 0; k < 3; k++) {
+    let s = '';
+    while (i < d.length && d[i] !== 0) s += String.fromCharCode(d[i++]);
+    text.push(s.trim());
+    i++;
+  }
+  while (i < d.length && d[i] !== 0xf9) i++;
+  if (i >= d.length) throw new Error('no focus scale found');
+  const nib = [];
+  for (let k = i; k < d.length; k++) nib.push(d[k] >> 4, d[k] & 15);
+  let p = 0, close = null;
+  while (p + 6 <= nib.length && nib[p] === 15 && (nib[p + 1] === 7 || nib[p + 1] === 9)) {
+    p += 6;
+    const mark = [];
+    while (p < nib.length && nib[p] !== 15) mark.push(nib[p++]);
+    if (mark.length && mark[mark.length - 1] === 13) mark.pop();
+    if (!mark.length) break;                       // unmarked end stop
+    const b = mark.indexOf(11);
+    if (b < 0 || mark.some((n, j) => j !== b && n > 9)) break;   // a format we don't know
+    close = { ft: +(mark.slice(0, b).join('') || 0), inch: +(mark.slice(b + 1).join('') || 0) };
+  }
+  let name = text[0];
+  if (text[1] && name.endsWith(' ' + text[1])) name = name.slice(0, -text[1].length - 1);
+  return { name, maker: text[2], focal, close };
+}
+
+function feetInches(m) {
+  if (!m) return '';
+  const total = m.ft * 12 + m.inch, ft = Math.floor(total / 12), inch = total % 12;
+  if (!ft) return inch + '"';
+  return ft + "'" + (inch ? ' ' + inch + '"' : '');
+}
+
+function lensRows() { return [...$('lenses').children]; }
+function rowInputs(r) { return r.querySelectorAll('input'); }
+
+async function importLensFiles(files, replace) {
+  const read = [], failed = [];
+  for (const f of files) {
+    try { read.push(parseLensFile(await f.arrayBuffer())); }
+    catch (e) { failed.push(f.name + ' (' + e.message + ')'); }
+  }
+  read.sort((a, b) => a.focal - b.focal);
+  if (replace && read.length) $('lenses').innerHTML = '';
+  let added = 0, updated = 0, skipped = 0;
+  for (const l of read) {
+    const f = l.focal + 'mm', cf = feetInches(l.close);
+    const same = lensRows().find(r => parseFloat(rowInputs(r)[0].value) === l.focal);
+    if (same) { rowInputs(same)[2].value = cf; updated++; continue; }
+    if (lensRows().length >= MAX_LENSES) { skipped++; continue; }
+    addLens({ f, t: '', cf, d: '' });
+    added++;
+  }
+  // keep the list in focal-length order
+  lensRows().sort((a, b) => (parseFloat(rowInputs(a)[0].value) || 1e9) - (parseFloat(rowInputs(b)[0].value) || 1e9))
+    .forEach(r => $('lenses').append(r));
+  // name the set after what the lenses have in common, e.g. "Canon FD"
+  if (read.length && (replace || !$('set').value.trim())) {
+    const words = read.map(l => l.name.split(' '));
+    const common = [];
+    for (let k = 0; k < words[0].length && words.every(w => w[k] === words[0][k]); k++) common.push(words[0][k]);
+    if (read.length === 1) common.splice(0, common.length, ...(read[0].maker ? [read[0].maker] : []));
+    if (common.length) $('set').value = common.join(' ');
+  }
+  refreshCounts();
+  const parts = [];
+  if (added) parts.push(`added ${added}`);
+  if (updated) parts.push(`updated close focus on ${updated}`);
+  if (skipped) parts.push(`${skipped} didn't fit (${MAX_LENSES} lenses max)`);
+  let msg = read.length ? `Read ${read.length} lens file${read.length > 1 ? 's' : ''}: ${parts.join(', ')}. ` +
+    'Now add the T-stops (and Ø), which aren’t in the files.' : '';
+  if (failed.length) msg += (msg ? ' ' : '') + 'Couldn’t read: ' + failed.join('; ') + '.';
+  $('tabMsg').textContent = msg;
+  $('tabMsg').classList.add('note');
+}
+
+$('tabReplace').onchange = e => { importLensFiles([...e.target.files], true); e.target.value = ''; };
+$('tabAdd').onchange = e => { importLensFiles([...e.target.files], false); e.target.value = ''; };
+
 $('copyDia').onclick = () => {
   const rows = [...$('lenses').children];
   if (!rows.length) return;
