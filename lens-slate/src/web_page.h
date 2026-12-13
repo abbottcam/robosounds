@@ -79,7 +79,8 @@ static const char WEB_PAGE[] PROGMEM = R"rawliteral(<!doctype html>
     <label class="add filebtn">Load ARRI lens files<input type="file" id="tabReplace" multiple hidden></label>
     <label class="add filebtn">Add lens files<input type="file" id="tabAdd" multiple hidden></label>
   </div>
-  <p class="tip" id="tabMsg">Lens files (.tab) from a Hi-5 or WCU-4 fill in each lens and its close focus.
+  <p class="tip" id="tabMsg">Lens files (.tab) from a Hi-5 or WCU-4 fill in each lens, its close focus and, if the
+  iris is mapped, its T-stop.
   &ldquo;Load&rdquo; replaces the list; &ldquo;Add&rdquo; keeps it.</p>
   <p class="tip">If every lens has the same &Oslash; it's shown once, in one tall cell like a printed card.
   Leave &Oslash; empty to hide that column. Type 1/4, 1/2 or 3/4 and it becomes &frac14; &frac12; &frac34;.</p>
@@ -211,12 +212,15 @@ $('addCrew').onclick = () => addCrew();
 $('addCast').onclick = () => addCast();
 $('addGap').onclick = () => addCast({ gap: true });
 // --- ARRI lens files (.tab) from a Hi-5 / WCU-4 ---------------------------
-// Layout (worked out from Canon FD files): focal length as a 16-bit number at
-// byte 0x22; then 0x01 and three text fields (lens name, serial, maker); then
-// the focus calibration as a stream of 4-bit codes: 'f' + type (9 first, then
-// 7) + 4 digits of motor position + the scale mark, where digits before 'b'
-// are feet, digits after it inches, and 'd' pads to a whole byte. The last
-// mark is the close focus. T-stop and front diameter aren't in the file.
+// Layout (worked out from Canon FD and Tribe7 files): focal length as a 16-bit
+// number at byte 0x22; then 0x01 and three text fields (lens name, serial,
+// maker); then one or more calibration tables. Each table has a 10-byte
+// header (type, 0x0f, ...) and records as 4-bit codes: 'f' + record type
+// (0 first, 9/7 after; a second 0 ends the table) + 4 digits of motor
+// position + the scale mark. Marks: digits, 'a' = decimal point, 'b' = feet
+// (digits after it are inches), 'd' = padding. Table type 2 is focus (the
+// last mark is close focus), 3 is iris (the widest mark is the T-stop).
+// Front diameter isn't in the files.
 function parseLensFile(buf) {
   const d = new Uint8Array(buf);
   if (d.length < 0x30 || d[0] !== 0x0e || d[1] !== 0x5b) throw new Error('not an ARRI lens file');
@@ -229,24 +233,43 @@ function parseLensFile(buf) {
     text.push(s.trim());
     i++;
   }
-  while (i < d.length && d[i] !== 0xf9) i++;
-  if (i >= d.length) throw new Error('no focus scale found');
-  const nib = [];
-  for (let k = i; k < d.length; k++) nib.push(d[k] >> 4, d[k] & 15);
-  let p = 0, close = null;
-  while (p + 6 <= nib.length && nib[p] === 15 && (nib[p + 1] === 7 || nib[p + 1] === 9)) {
-    p += 6;
-    const mark = [];
-    while (p < nib.length && nib[p] !== 15) mark.push(nib[p++]);
-    if (mark.length && mark[mark.length - 1] === 13) mark.pop();
-    if (!mark.length) break;                       // unmarked end stop
-    const b = mark.indexOf(11);
-    if (b < 0 || mark.some((n, j) => j !== b && n > 9)) break;   // a format we don't know
-    close = { ft: +(mark.slice(0, b).join('') || 0), inch: +(mark.slice(b + 1).join('') || 0) };
+  let close = null, tstop = null, tables = 0;
+  for (; i + 13 <= d.length; i++) {
+    const isTable = d[i] >= 1 && d[i] <= 8 && d[i + 1] === 0x0f && d[i + 10] === 0xf0 &&
+                    d[i + 11] === 0 && d[i + 12] === d[i + 6];
+    if (!isTable) continue;
+    tables++;
+    const type = d[i], nib = [];
+    for (let k = i + 10; k < d.length; k++) nib.push(d[k] >> 4, d[k] & 15);
+    let p = 0, first = true;
+    const marks = [];
+    while (p + 6 <= nib.length && nib[p] === 15) {
+      const rt = nib[p + 1];
+      if ((rt === 0 && !first) || (rt !== 0 && rt !== 7 && rt !== 9)) break;
+      first = false;
+      p += 6;
+      const m = [];
+      while (p < nib.length && nib[p] !== 15) m.push(nib[p++]);
+      if (m.length && m[m.length - 1] === 13) m.pop();
+      if (m.length) marks.push(m);
+    }
+    if (type === 2) {
+      for (const m of marks) {
+        const b = m.indexOf(11);
+        if (b < 0 || m.some((n, j) => j !== b && n > 9)) continue;   // not feet/inches
+        close = { ft: +(m.slice(0, b).join('') || 0), inch: +(m.slice(b + 1).join('') || 0) };
+      }
+    } else if (type === 3) {
+      const stops = marks.filter(m => m.every(n => n <= 10))
+        .map(m => parseFloat(m.map(n => n === 10 ? '.' : n).join(''))).filter(v => v > 0);
+      if (stops.length) tstop = Math.min(...stops);
+    }
+    i += 12;
   }
+  if (!tables) throw new Error('no calibration tables found');
   let name = text[0];
   if (text[1] && name.endsWith(' ' + text[1])) name = name.slice(0, -text[1].length - 1);
-  return { name, maker: text[2], focal, close };
+  return { name, maker: text[2], focal, close, tstop };
 }
 
 function feetInches(m) {
@@ -269,11 +292,17 @@ async function importLensFiles(files, replace) {
   if (replace && read.length) $('lenses').innerHTML = '';
   let added = 0, updated = 0, skipped = 0;
   for (const l of read) {
-    const f = l.focal + 'mm', cf = feetInches(l.close);
+    const f = l.focal + 'mm', cf = feetInches(l.close), t = l.tstop ? 'T' + l.tstop : '';
     const same = lensRows().find(r => parseFloat(rowInputs(r)[0].value) === l.focal);
-    if (same) { rowInputs(same)[2].value = cf; updated++; continue; }
+    if (same) {
+      const inp = rowInputs(same);
+      if (cf) inp[2].value = cf;
+      if (t && !inp[1].value.trim()) inp[1].value = t;   // never overwrite a typed T-stop
+      updated++;
+      continue;
+    }
     if (lensRows().length >= MAX_LENSES) { skipped++; continue; }
-    addLens({ f, t: '', cf, d: '' });
+    addLens({ f, t, cf, d: '' });
     added++;
   }
   // keep the list in focal-length order
@@ -285,15 +314,21 @@ async function importLensFiles(files, replace) {
     const common = [];
     for (let k = 0; k < words[0].length && words.every(w => w[k] === words[0][k]); k++) common.push(words[0][k]);
     if (read.length === 1) common.splice(0, common.length, ...(read[0].maker ? [read[0].maker] : []));
-    if (common.length) $('set').value = common.join(' ');
+    // nothing in common (e.g. Canon and Tribe7 files): use the makers instead
+    const makers = [...new Set(read.map(l => l.maker).filter(Boolean))];
+    $('set').value = common.length ? common.join(' ') : makers.join(' / ');
   }
   refreshCounts();
   const parts = [];
   if (added) parts.push(`added ${added}`);
-  if (updated) parts.push(`updated close focus on ${updated}`);
+  if (updated) parts.push(`updated ${updated}`);
   if (skipped) parts.push(`${skipped} didn't fit (${MAX_LENSES} lenses max)`);
+  const noIris = read.filter(l => !l.tstop).length;
   let msg = read.length ? `Read ${read.length} lens file${read.length > 1 ? 's' : ''}: ${parts.join(', ')}. ` +
-    'Now add the T-stops (and Ø), which aren’t in the files.' : '';
+    (noIris === read.length ? 'None has the iris mapped, so add the T-stops by hand. '
+      : noIris ? `${noIris} ${noIris === 1 ? 'has' : 'have'} no iris mapping, so add ${noIris === 1 ? 'that T-stop' : 'those T-stops'} by hand. `
+      : 'T-stops came from the iris mapping. ') +
+    'Add \u00D8 if you use it.' : '';
   if (failed.length) msg += (msg ? ' ' : '') + 'Couldn’t read: ' + failed.join('; ') + '.';
   $('tabMsg').textContent = msg;
   $('tabMsg').classList.add('note');
