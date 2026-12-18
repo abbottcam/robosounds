@@ -40,6 +40,14 @@ static const char WEB_PAGE[] PROGMEM = R"rawliteral(<!doctype html>
          width:100%; padding:10px; font:inherit; margin-top:4px; }
   .add:disabled { opacity:.4; }
   .filebtn { display:block; text-align:center; cursor:pointer; }
+  #dbBox summary { list-style:none; text-align:center; cursor:pointer; }
+  #dbBox summary::-webkit-details-marker { display:none; }
+  .db { display:grid; gap:8px; margin-top:8px; }
+  #dbList { max-height:320px; overflow:auto; border:1px solid var(--line); border-radius:8px; padding:4px 8px; }
+  .dbrow { display:flex; gap:8px; align-items:flex-start; padding:6px 0; border-bottom:1px solid var(--line); font-size:14px; }
+  .dbrow:last-child { border-bottom:0; }
+  .dbrow input { width:auto; margin-top:2px; }
+  .tip a { color:inherit; }
   .tip.note { color:var(--ink); }
   .count { float:right; font-weight:400; }
   .bar { position:fixed; left:0; right:0; bottom:0; padding:12px 16px calc(12px + env(safe-area-inset-bottom));
@@ -82,6 +90,23 @@ static const char WEB_PAGE[] PROGMEM = R"rawliteral(<!doctype html>
   <p class="tip" id="tabMsg">Lens files (.tab) from a Hi-5 or WCU-4 fill in each lens, its close focus and, if the
   iris is mapped, its T-stop.
   &ldquo;Load&rdquo; replaces the list; &ldquo;Add&rdquo; keeps it.</p>
+  <details id="dbBox">
+    <summary class="add">Pick from the lens database</summary>
+    <div class="db">
+      <input id="dbSearch" placeholder="Search: brand, series or focal length" autocapitalize="off">
+      <select id="dbSeries"><option value="">All series</option></select>
+      <label class="chk"><input type="checkbox" id="dbMetric"> Close focus in metres</label>
+      <div id="dbList"></div>
+      <div class="two">
+        <button class="add" id="dbTickAll" type="button">Tick all shown</button>
+        <button class="add" id="dbAdd" type="button">Add ticked</button>
+      </div>
+      <button class="add" id="dbReplace" type="button">Replace the list with ticked</button>
+      <p class="tip" id="dbMsg"></p>
+      <p class="tip">Lens data from <a href="https://github.com/Trunk-Studio-Production/camtag">CamTag</a>
+      by Trunk Studio Production (GPL-3.0), taken from the lens makers&rsquo; data sheets.</p>
+    </div>
+  </details>
   <p class="tip">If every lens has the same &Oslash; it's shown once, in one tall cell like a printed card.
   Leave &Oslash; empty to hide that column. Type 1/4, 1/2 or 3/4 and it becomes &frac14; &frac12; &frac34;.</p>
 </div>
@@ -336,6 +361,123 @@ async function importLensFiles(files, replace) {
 
 $('tabReplace').onchange = e => { importLensFiles([...e.target.files], true); e.target.value = ''; };
 $('tabAdd').onchange = e => { importLensFiles([...e.target.files], false); e.target.value = ''; };
+
+// --- Lens database (from CamTag) -------------------------------------------
+// Served by the slate at /lensdb.json. Each lens: [series index, name, type,
+// focal (or zoom min), zoom max or 0, T-stop, T-stop at long end or 0,
+// "T" or "f", close focus in metres, front diameter in mm, squeeze].
+let lensDb = null;
+const DB_SHOWN = 80;
+
+async function loadLensDb() {
+  if (lensDb) return;
+  $('dbList').textContent = 'Loading the lens database...';
+  const r = await fetch('/lensdb.json');
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  lensDb = await r.json();
+  const order = lensDb.series.map((s, i) => i)
+    .sort((a, b) => (lensDb.series[a][0] + ' ' + lensDb.series[a][1]).localeCompare(lensDb.series[b][0] + ' ' + lensDb.series[b][1]));
+  for (const i of order) {
+    const o = document.createElement('option');
+    o.value = i; o.textContent = lensDb.series[i][0] + ' ' + lensDb.series[i][1];
+    $('dbSeries').append(o);
+  }
+  renderLensDb();
+}
+
+function closeFocusText(m) {
+  if (m == null) return '';
+  if ($('dbMetric').checked) return (Math.round(m * 100) / 100) + 'm';
+  const inches = Math.round(m * 39.37);
+  return feetInches({ ft: 0, inch: inches });
+}
+
+function dbFields(l) {
+  const [, , , focal, focalMax, t, tLong, stopType, mod, front, squeeze] = l;
+  let f = (focalMax ? focal + '-' + focalMax : focal) + 'mm';
+  if (squeeze) f += ' \u00D7' + squeeze;
+  const stop = v => (stopType === 'f' ? 'f' : 'T') + v;
+  return { f, t: stop(t) + (tLong ? '-' + tLong : ''), cf: closeFocusText(mod), d: front ? front + 'mm' : '' };
+}
+
+function dbMatches() {
+  const sel = $('dbSeries').value, words = $('dbSearch').value.toLowerCase().split(/\s+/).filter(Boolean);
+  return lensDb.lenses.filter(l => {
+    if (sel !== '' && l[0] !== +sel) return false;
+    const s = lensDb.series[l[0]];
+    const hay = (s[0] + ' ' + s[1] + ' ' + s[2] + ' ' + l[1] + ' ' + l[3] + 'mm').toLowerCase();
+    return words.every(w => hay.includes(w));
+  }).sort((a, b) => a[0] - b[0] || a[3] - b[3]);
+}
+
+function renderLensDb() {
+  if (!lensDb) return;
+  const list = $('dbList'), found = dbMatches();
+  list.innerHTML = '';
+  if (!found.length) { list.textContent = 'No lenses match.'; return; }
+  for (const l of found.slice(0, DB_SHOWN)) {
+    const v = dbFields(l), row = document.createElement('label');
+    row.className = 'dbrow';
+    const box = document.createElement('input');
+    box.type = 'checkbox'; box.lensIndex = lensDb.lenses.indexOf(l);
+    const txt = document.createElement('span');
+    txt.textContent = l[1] + '  \u00B7  ' + [v.t, v.cf && 'CF ' + v.cf, v.d && '\u00D8 ' + v.d].filter(Boolean).join(', ');
+    row.append(box, txt);
+    list.append(row);
+  }
+  if (found.length > DB_SHOWN) {
+    const more = document.createElement('p');
+    more.className = 'tip';
+    more.textContent = `Showing ${DB_SHOWN} of ${found.length}: pick a series or type more to narrow it down.`;
+    list.append(more);
+  }
+}
+
+function tickedLenses() {
+  return [...$('dbList').querySelectorAll('input:checked')].map(b => lensDb.lenses[b.lensIndex]);
+}
+
+function addFromDb(replace) {
+  const picked = tickedLenses();
+  if (!picked.length) { $('dbMsg').textContent = 'Tick some lenses first.'; return; }
+  if (replace) $('lenses').innerHTML = '';
+  let added = 0, filled = 0, skipped = 0;
+  for (const l of picked) {
+    const v = dbFields(l);
+    const same = !l[4] && lensRows().find(r => parseFloat(rowInputs(r)[0].value) === l[3]);
+    if (same) {   // fill only what's empty: never overwrite typed or lens-file values
+      const inp = rowInputs(same);
+      [v.t, v.cf, v.d].forEach((val, k) => { if (val && !inp[k + 1].value.trim()) inp[k + 1].value = val; });
+      filled++;
+      continue;
+    }
+    if (lensRows().length >= MAX_LENSES) { skipped++; continue; }
+    addLens(v);
+    added++;
+  }
+  lensRows().sort((a, b) => (parseFloat(rowInputs(a)[0].value) || 1e9) - (parseFloat(rowInputs(b)[0].value) || 1e9))
+    .forEach(r => $('lenses').append(r));
+  const series = [...new Set(picked.map(l => l[0]))];
+  if (replace || !$('set').value.trim())
+    $('set').value = series.length === 1 ? lensDb.series[series[0]][0] + ' ' + lensDb.series[series[0]][1]
+      : [...new Set(series.map(i => lensDb.series[i][0]))].join(' / ');
+  refreshCounts();
+  const parts = [];
+  if (added) parts.push(`added ${added}`);
+  if (filled) parts.push(`filled in the gaps on ${filled} already in the list`);
+  if (skipped) parts.push(`${skipped} didn't fit (${MAX_LENSES} lenses max)`);
+  $('dbMsg').textContent = parts.join(', ') + '. Check them against your actual lenses: rehoused or rental units can differ.';
+}
+
+$('dbBox').addEventListener('toggle', () => {
+  if ($('dbBox').open) loadLensDb().catch(e => { $('dbList').textContent = 'Couldn\u2019t load the lens database (' + e.message + ').'; });
+});
+$('dbSearch').oninput = renderLensDb;
+$('dbSeries').onchange = renderLensDb;
+$('dbMetric').onchange = renderLensDb;
+$('dbTickAll').onclick = () => $('dbList').querySelectorAll('input[type=checkbox]').forEach(b => b.checked = true);
+$('dbAdd').onclick = () => addFromDb(false);
+$('dbReplace').onclick = () => addFromDb(true);
 
 $('copyDia').onclick = () => {
   const rows = [...$('lenses').children];

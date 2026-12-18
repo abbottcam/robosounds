@@ -12,6 +12,15 @@ When every lens has the same front diameter, Ø is shown once in a tall merged c
 If you leave Ø empty, that column disappears.
 Text can include ¼ ½ ¾, ' and ", so imperial close-focus marks work.
 
+**Filling in the lens list** from the phone edit page, three ways (all can be mixed):
+- type it;
+- **load ARRI lens files** (.tab, from a Hi-5 / WCU-4): focal length and close focus, plus
+  the T-stop if the iris is mapped;
+- **pick from the lens database**: 1,563 lenses in 212 series with T-stop, close focus and
+  front diameter, from [CamTag](https://github.com/Trunk-Studio-Production/camtag)'s
+  database (GPL-3.0, see `third_party/camtag/`). Values already in the list are never
+  overwritten: picking a lens only fills the empty fields.
+
 The cast page ("runs and rides") is a table of **ID | Character | Cast**. Add a *gap* on the edit
 page to split it into groups, such as who's in which car. Long names wrap onto two lines, and the
 table switches to a narrower font if needed so names aren't cut off.

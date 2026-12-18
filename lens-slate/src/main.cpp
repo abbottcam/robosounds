@@ -24,6 +24,7 @@
 #include "board.h"
 #include "gfx.h"
 #include "render.h"
+#include "lensdb.h"
 #include "web_page.h"
 
 // ---------------------------------------------------------------------------
@@ -293,6 +294,15 @@ static void handleRoot() {
   server.send_P(200, "text/html", WEB_PAGE);
 }
 
+// The lens database (from CamTag, see lensdb.h), sent gzipped: the phone's
+// browser unpacks it.
+static void handleLensDb() {
+  lastActivityAt = millis();
+  server.sendHeader("Content-Encoding", "gzip");
+  server.sendHeader("Cache-Control", "max-age=86400");
+  server.send_P(200, "application/json", (const char *)LENSDB_GZ, LENSDB_GZ_LEN);
+}
+
 static void handleData() {
   lastActivityAt = millis();
   pageOpened = true;
@@ -349,6 +359,7 @@ static void startEditMode() {
   if (!routesAdded) {
     server.on("/", HTTP_GET, handleRoot);
     server.on("/data", HTTP_GET, handleData);
+    server.on("/lensdb.json", HTTP_GET, handleLensDb);
     server.on("/save", HTTP_POST, handleSave);
     server.onNotFound(handleRedirect);
     routesAdded = true;
