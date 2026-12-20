@@ -32,6 +32,8 @@
 // ---------------------------------------------------------------------------
 
 static const char *CONFIG_PATH = "/slate.json";
+static const char *MYLENSES_PATH = "/mylenses.json";  // the phone's "My lenses" library
+static const size_t MAX_MY_LENSES = 150;
 static const uint32_t HOLD_FOR_EDIT_MS = 3000;
 static const uint32_t EDIT_TIMEOUT_MS = 10UL * 60UL * 1000UL;  // 10 minutes
 
@@ -294,6 +296,53 @@ static void handleRoot() {
   server.send_P(200, "text/html", WEB_PAGE);
 }
 
+// "My lenses": the user's own lens library, kept on the slate. The phone
+// reads it and writes the whole list back.
+static void handleMyLensesGet() {
+  lastActivityAt = millis();
+  server.sendHeader("Cache-Control", "no-store");
+  File f = LittleFS.open(MYLENSES_PATH, "r");
+  if (!f) {
+    server.send(200, "application/json", "{\"lenses\":[]}");
+    return;
+  }
+  server.streamFile(f, "application/json");
+  f.close();
+}
+
+static void handleMyLensesPost() {
+  lastActivityAt = millis();
+  JsonDocument in;
+  if (deserializeJson(in, server.arg("plain")) || !in["lenses"].is<JsonArray>()) {
+    server.send(400, "text/plain", "Could not read the lens list.");
+    return;
+  }
+  // Keep only known fields, with length limits, as for the slate's settings.
+  JsonDocument out;
+  JsonArray list = out["lenses"].to<JsonArray>();
+  for (JsonObject l : in["lenses"].as<JsonArray>()) {
+    if (list.size() >= MAX_MY_LENSES) break;
+    String name = clip(l["name"] | "", 48);
+    if (!name.length()) continue;
+    JsonObject o = list.add<JsonObject>();
+    o["name"] = name;
+    o["serial"] = clip(l["serial"] | "", 16);
+    o["maker"] = clip(l["maker"] | "", 24);
+    o["f"] = clip(l["f"] | "", 12);
+    o["t"] = clip(l["t"] | "", 8);
+    o["cf"] = clip(l["cf"] | "", 14);
+    o["d"] = clip(l["d"] | "", 10);
+  }
+  File f = LittleFS.open(MYLENSES_PATH, "w");
+  if (!f || serializeJson(out, f) == 0) {
+    if (f) f.close();
+    server.send(500, "text/plain", "Could not save to flash.");
+    return;
+  }
+  f.close();
+  server.send(200, "text/plain", "Saved");
+}
+
 // The lens database (from CamTag, see lensdb.h), sent gzipped: the phone's
 // browser unpacks it.
 static void handleLensDb() {
@@ -360,6 +409,8 @@ static void startEditMode() {
     server.on("/", HTTP_GET, handleRoot);
     server.on("/data", HTTP_GET, handleData);
     server.on("/lensdb.json", HTTP_GET, handleLensDb);
+    server.on("/mylenses", HTTP_GET, handleMyLensesGet);
+    server.on("/mylenses", HTTP_POST, handleMyLensesPost);
     server.on("/save", HTTP_POST, handleSave);
     server.onNotFound(handleRedirect);
     routesAdded = true;

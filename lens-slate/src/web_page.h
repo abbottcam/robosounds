@@ -102,11 +102,15 @@ static const char WEB_PAGE[] PROGMEM = R"rawliteral(<!doctype html>
         <button class="add" id="dbAdd" type="button">Add ticked</button>
       </div>
       <button class="add" id="dbReplace" type="button">Replace the list with ticked</button>
+      <button class="add" id="myRemove" type="button" hidden>Remove ticked from My lenses</button>
       <p class="tip" id="dbMsg"></p>
       <p class="tip">Lens data from <a href="https://github.com/Trunk-Studio-Production/camtag">CamTag</a>
       by Trunk Studio Production (GPL-3.0), taken from the lens makers&rsquo; data sheets.</p>
     </div>
   </details>
+  <button class="add" id="mySave" type="button">Save this list to My lenses</button>
+  <p class="tip" id="myMsg">My lenses is your own lens library on the slate: lenses from ARRI lens files go
+  there by themselves, and this button saves the list as it is now, typed T-stops and &Oslash; included.</p>
   <p class="tip">If every lens has the same &Oslash; it's shown once, in one tall cell like a printed card.
   Leave &Oslash; empty to hide that column. Type 1/4, 1/2 or 3/4 and it becomes &frac14; &frac12; &frac34;.</p>
 </div>
@@ -175,6 +179,10 @@ function addLens(l = {}) {
   const r = document.createElement('div'); r.className = 'row lens';
   r.append(field(l.f, 12, '35mm'), field(l.t, 8, 'T1.8'),
            field(l.cf, 14, "1' 8\""), field(l.d, 10, '95mm'), removeBtn(r));
+  // where the row came from (lens file or database), used by My lenses
+  if (l.name) r.dataset.name = l.name;
+  if (l.serial) r.dataset.serial = l.serial;
+  if (l.maker) r.dataset.maker = l.maker;
   $('lenses').append(r); refreshCounts();
 }
 
@@ -294,7 +302,7 @@ function parseLensFile(buf) {
   if (!tables) throw new Error('no calibration tables found');
   let name = text[0];
   if (text[1] && name.endsWith(' ' + text[1])) name = name.slice(0, -text[1].length - 1);
-  return { name, maker: text[2], focal, close, tstop };
+  return { name, serial: text[1], maker: text[2], focal, close, tstop };
 }
 
 function feetInches(m) {
@@ -321,13 +329,14 @@ async function importLensFiles(files, replace) {
     const same = lensRows().find(r => parseFloat(rowInputs(r)[0].value) === l.focal);
     if (same) {
       const inp = rowInputs(same);
+      if (!same.dataset.name) Object.assign(same.dataset, { name: l.name, serial: l.serial || '', maker: l.maker || '' });
       if (cf) inp[2].value = cf;
       if (t && !inp[1].value.trim()) inp[1].value = t;   // never overwrite a typed T-stop
       updated++;
       continue;
     }
     if (lensRows().length >= MAX_LENSES) { skipped++; continue; }
-    addLens({ f, t, cf, d: '' });
+    addLens({ f, t, cf, d: '', name: l.name, serial: l.serial, maker: l.maker });
     added++;
   }
   // keep the list in focal-length order
@@ -335,13 +344,7 @@ async function importLensFiles(files, replace) {
     .forEach(r => $('lenses').append(r));
   // name the set after what the lenses have in common, e.g. "Canon FD"
   if (read.length && (replace || !$('set').value.trim())) {
-    const words = read.map(l => l.name.split(' '));
-    const common = [];
-    for (let k = 0; k < words[0].length && words.every(w => w[k] === words[0][k]); k++) common.push(words[0][k]);
-    if (read.length === 1) common.splice(0, common.length, ...(read[0].maker ? [read[0].maker] : []));
-    // nothing in common (e.g. Canon and Tribe7 files): use the makers instead
-    const makers = [...new Set(read.map(l => l.maker).filter(Boolean))];
-    $('set').value = common.length ? common.join(' ') : makers.join(' / ');
+    $('set').value = commonSetName(read);
   }
   refreshCounts();
   const parts = [];
@@ -355,6 +358,16 @@ async function importLensFiles(files, replace) {
       : 'T-stops came from the iris mapping. ') +
     'Add \u00D8 if you use it.' : '';
   if (failed.length) msg += (msg ? ' ' : '') + 'Couldn’t read: ' + failed.join('; ') + '.';
+  // keep them in My lenses on the slate, so the files aren't needed again
+  if (read.length) {
+    try {
+      await loadMyLenses();
+      read.forEach(l => upsertMy({ name: l.name, serial: l.serial, maker: l.maker, f: l.focal + 'mm',
+                                   t: l.tstop ? 'T' + l.tstop : '', cf: feetInches(l.close), d: '' }));
+      await saveMyLenses();
+      msg += ' Saved to My lenses.';
+    } catch (e) { msg += ' (Couldn’t save to My lenses: ' + e.message + ')'; }
+  }
   $('tabMsg').textContent = msg;
   $('tabMsg').classList.add('note');
 }
@@ -377,6 +390,11 @@ async function loadLensDb() {
   lensDb = await r.json();
   const order = lensDb.series.map((s, i) => i)
     .sort((a, b) => (lensDb.series[a][0] + ' ' + lensDb.series[a][1]).localeCompare(lensDb.series[b][0] + ' ' + lensDb.series[b][1]));
+  await loadMyLenses();
+  const mine = document.createElement('option');
+  mine.value = 'my';
+  $('dbSeries').append(mine);
+  refreshMyOption();
   for (const i of order) {
     const o = document.createElement('option');
     o.value = i; o.textContent = lensDb.series[i][0] + ' ' + lensDb.series[i][1];
@@ -410,31 +428,110 @@ function dbMatches() {
   }).sort((a, b) => a[0] - b[0] || a[3] - b[3]);
 }
 
+// --- My lenses: a lens library kept on the slate ---------------------------
+// Lenses read from ARRI lens files are saved here automatically, and "Save
+// this list" stores the list as it is (with typed T-stops and diameters).
+// Each entry: { name, serial, maker, f, t, cf, d }.
+let myLenses = null;
+const MY_MAX = 150;
+
+async function loadMyLenses() {
+  if (myLenses) return;
+  try {
+    const r = await fetch('/mylenses');
+    myLenses = r.ok ? ((await r.json()).lenses || []) : [];
+  } catch (e) { myLenses = []; }
+}
+
+async function saveMyLenses() {
+  const r = await fetch('/mylenses', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                       body: JSON.stringify({ lenses: myLenses }) });
+  if (!r.ok) throw new Error((await r.text()) || 'HTTP ' + r.status);
+  refreshMyOption();
+}
+
+const myKey = e => (e.name + '|' + (e.serial || '')).toLowerCase();
+
+// Adds a lens, or updates the saved one with the same name and serial:
+// values given replace the stored ones, empty ones leave them as they are.
+function upsertMy(e) {
+  const found = myLenses.find(m => myKey(m) === myKey(e));
+  if (found) {
+    for (const k of ['f', 't', 'cf', 'd', 'maker']) if (e[k]) found[k] = e[k];
+    return true;
+  }
+  if (myLenses.length >= MY_MAX) return false;
+  myLenses.push({ name: e.name, serial: e.serial || '', maker: e.maker || '',
+                  f: e.f || '', t: e.t || '', cf: e.cf || '', d: e.d || '' });
+  return true;
+}
+
+function refreshMyOption() {
+  const o = $('dbSeries').querySelector('option[value="my"]');
+  if (o && myLenses) o.textContent = `My lenses (${myLenses.length})`;
+}
+
+// The set name for some lenses: the words their names share ("Canon FD"),
+// else their makers ("Canon / BW").
+function commonSetName(items) {
+  const words = items.map(i => (i.name || '').split(' '));
+  const common = [];
+  for (let k = 0; words.length > 1 && k < words[0].length && words.every(w => w[k] === words[0][k]); k++) common.push(words[0][k]);
+  if (common.length) return common.join(' ');
+  return [...new Set(items.map(i => i.maker).filter(Boolean))].join(' / ');
+}
+
+// What the picker currently lists, from the database or from My lenses.
+let shownItems = [];
+function pickerItems() {
+  const sel = $('dbSeries').value, words = $('dbSearch').value.toLowerCase().split(/\s+/).filter(Boolean);
+  if (sel === 'my') {
+    return myLenses.map((m, i) => ({
+      my: i, label: m.name + (m.serial ? ' (' + m.serial + ')' : ''),
+      fields: { f: m.f, t: m.t, cf: m.cf, d: m.d, name: m.name, serial: m.serial, maker: m.maker },
+      focal: parseFloat(m.f), zoom: /\d-\d/.test(m.f), name: m.name, maker: m.maker, series: null,
+    })).filter(it => words.every(w => (it.label + ' ' + it.fields.f + ' ' + (it.maker || '')).toLowerCase().includes(w)))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.focal - b.focal);
+  }
+  return dbMatches().map(l => {
+    const s = lensDb.series[l[0]];
+    return { label: l[1], fields: { ...dbFields(l), name: l[1], maker: s[0] }, focal: l[3], zoom: !!l[4],
+             name: l[1], maker: s[0], series: s[0] + ' ' + s[1] };
+  });
+}
+
 function renderLensDb() {
   if (!lensDb) return;
-  const list = $('dbList'), found = dbMatches();
+  const list = $('dbList'), mine = $('dbSeries').value === 'my';
+  $('myRemove').hidden = !mine;
+  shownItems = pickerItems();
   list.innerHTML = '';
-  if (!found.length) { list.textContent = 'No lenses match.'; return; }
-  for (const l of found.slice(0, DB_SHOWN)) {
-    const v = dbFields(l), row = document.createElement('label');
+  if (!shownItems.length) {
+    list.textContent = mine && !myLenses.length
+      ? 'Nothing saved yet. Lenses from ARRI lens files are saved here, and so is the list when you tap \u201CSave this list to My lenses\u201D.'
+      : 'No lenses match.';
+    return;
+  }
+  shownItems.slice(0, DB_SHOWN).forEach((it, k) => {
+    const v = it.fields, row = document.createElement('label');
     row.className = 'dbrow';
     const box = document.createElement('input');
-    box.type = 'checkbox'; box.lensIndex = lensDb.lenses.indexOf(l);
+    box.type = 'checkbox'; box.itemIndex = k;
     const txt = document.createElement('span');
-    txt.textContent = l[1] + '  \u00B7  ' + [v.t, v.cf && 'CF ' + v.cf, v.d && '\u00D8 ' + v.d].filter(Boolean).join(', ');
+    txt.textContent = it.label + '  \u00B7  ' + [v.f, v.t, v.cf && 'CF ' + v.cf, v.d && '\u00D8 ' + v.d].filter(Boolean).join(', ');
     row.append(box, txt);
     list.append(row);
-  }
-  if (found.length > DB_SHOWN) {
+  });
+  if (shownItems.length > DB_SHOWN) {
     const more = document.createElement('p');
     more.className = 'tip';
-    more.textContent = `Showing ${DB_SHOWN} of ${found.length}: pick a series or type more to narrow it down.`;
+    more.textContent = `Showing ${DB_SHOWN} of ${shownItems.length}: pick a series or type more to narrow it down.`;
     list.append(more);
   }
 }
 
 function tickedLenses() {
-  return [...$('dbList').querySelectorAll('input:checked')].map(b => lensDb.lenses[b.lensIndex]);
+  return [...$('dbList').querySelectorAll('input:checked')].map(b => shownItems[b.itemIndex]);
 }
 
 function addFromDb(replace) {
@@ -442,9 +539,9 @@ function addFromDb(replace) {
   if (!picked.length) { $('dbMsg').textContent = 'Tick some lenses first.'; return; }
   if (replace) $('lenses').innerHTML = '';
   let added = 0, filled = 0, skipped = 0;
-  for (const l of picked) {
-    const v = dbFields(l);
-    const same = !l[4] && lensRows().find(r => parseFloat(rowInputs(r)[0].value) === l[3]);
+  for (const it of picked) {
+    const v = it.fields;
+    const same = !it.zoom && lensRows().find(r => parseFloat(rowInputs(r)[0].value) === it.focal);
     if (same) {   // fill only what's empty: never overwrite typed or lens-file values
       const inp = rowInputs(same);
       [v.t, v.cf, v.d].forEach((val, k) => { if (val && !inp[k + 1].value.trim()) inp[k + 1].value = val; });
@@ -457,16 +554,50 @@ function addFromDb(replace) {
   }
   lensRows().sort((a, b) => (parseFloat(rowInputs(a)[0].value) || 1e9) - (parseFloat(rowInputs(b)[0].value) || 1e9))
     .forEach(r => $('lenses').append(r));
-  const series = [...new Set(picked.map(l => l[0]))];
-  if (replace || !$('set').value.trim())
-    $('set').value = series.length === 1 ? lensDb.series[series[0]][0] + ' ' + lensDb.series[series[0]][1]
-      : [...new Set(series.map(i => lensDb.series[i][0]))].join(' / ');
+  if (replace || !$('set').value.trim()) {
+    const series = [...new Set(picked.map(i => i.series))];
+    $('set').value = series.length === 1 && series[0] ? series[0] : commonSetName(picked);
+  }
   refreshCounts();
   const parts = [];
   if (added) parts.push(`added ${added}`);
   if (filled) parts.push(`filled in the gaps on ${filled} already in the list`);
   if (skipped) parts.push(`${skipped} didn't fit (${MAX_LENSES} lenses max)`);
-  $('dbMsg').textContent = parts.join(', ') + '. Check them against your actual lenses: rehoused or rental units can differ.';
+  $('dbMsg').textContent = parts.join(', ') + '.' + (picked.some(i => i.my == null)
+    ? ' Check them against your actual lenses: rehoused or rental units can differ.' : '');
+}
+
+async function removeFromMy() {
+  const picked = tickedLenses().filter(i => i.my != null);
+  if (!picked.length) { $('dbMsg').textContent = 'Tick the lenses to remove first.'; return; }
+  const gone = new Set(picked.map(i => i.my));
+  const before = myLenses;
+  myLenses = myLenses.filter((m, i) => !gone.has(i));
+  try { await saveMyLenses(); $('dbMsg').textContent = `Removed ${gone.size} from My lenses.`; }
+  catch (e) { myLenses = before; $('dbMsg').textContent = 'Couldn\u2019t save: ' + e.message; }
+  renderLensDb();
+}
+
+async function saveListToMy() {
+  await loadMyLenses();
+  const set = clean($('set').value).trim();
+  let saved = 0, full = 0;
+  for (const r of lensRows()) {
+    const inp = rowInputs(r), f = clean(inp[0].value).trim();
+    if (!f) continue;
+    const ok = upsertMy({
+      name: r.dataset.name || ((set ? set + ' ' : '') + f), serial: r.dataset.serial || '',
+      maker: r.dataset.maker || '', f, t: clean(inp[1].value).trim(),
+      cf: fractions(clean(inp[2].value).trim()), d: clean(inp[3].value).trim(),
+    });
+    ok ? saved++ : full++;
+  }
+  try {
+    await saveMyLenses();
+    $('myMsg').textContent = `Saved ${saved} lens${saved === 1 ? '' : 'es'} to My lenses` +
+      (full ? `; ${full} didn't fit (${MY_MAX} max).` : '.');
+  } catch (e) { $('myMsg').textContent = 'Couldn\u2019t save to My lenses: ' + e.message; }
+  renderLensDb();
 }
 
 $('dbBox').addEventListener('toggle', () => {
@@ -478,6 +609,8 @@ $('dbMetric').onchange = renderLensDb;
 $('dbTickAll').onclick = () => $('dbList').querySelectorAll('input[type=checkbox]').forEach(b => b.checked = true);
 $('dbAdd').onclick = () => addFromDb(false);
 $('dbReplace').onclick = () => addFromDb(true);
+$('myRemove').onclick = removeFromMy;
+$('mySave').onclick = saveListToMy;
 
 $('copyDia').onclick = () => {
   const rows = [...$('lenses').children];

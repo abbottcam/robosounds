@@ -21,6 +21,11 @@ Text can include ¼ ½ ¾, ' and ", so imperial close-focus marks work.
   database (GPL-3.0, see `third_party/camtag/`). Values already in the list are never
   overwritten: picking a lens only fills the empty fields.
 
+**My lenses** is your own lens library, stored on the slate (it survives restarts and firmware
+updates). Lenses read from ARRI lens files are saved there automatically, and **Save this list
+to My lenses** stores the list as it is, typed T-stops and Ø included. They appear as "My
+lenses" at the top of the lens database picker, where they can be picked again or removed.
+
 The cast page ("runs and rides") is a table of **ID | Character | Cast**. Add a *gap* on the edit
 page to split it into groups, such as who's in which car. Long names wrap onto two lines, and the
 table switches to a narrower font if needed so names aren't cut off.
