@@ -10,8 +10,12 @@ enum Page : uint8_t {
   PAGE_CAST = 1,
   PAGE_CREW = 2,
   PAGE_NOTES = 3,
-  PAGE_COUNT = 4
+  PAGE_SLATE = 4,  // insert slate, drawn landscape; can be turned off
+  PAGE_COUNT = 5
 };
+
+// Whether a page is in the rotation (the slate can be switched off).
+bool pageEnabled(uint8_t page, JsonDocument &config);
 
 // Draws a full page into the framebuffer given to gfx::begin().
 void renderPage(uint8_t page, JsonDocument &config, const char *battery, bool firstRunHint);

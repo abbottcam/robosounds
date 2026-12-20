@@ -40,6 +40,7 @@ namespace gfx {
 static uint8_t *buf = nullptr;
 static bool flipped = false;
 static bool inverted = false;
+static bool landscape = false;
 
 static const int PHYS_W = FB_WIDTH;
 static const int PHYS_H = FB_HEIGHT;
@@ -48,7 +49,12 @@ void begin(uint8_t *fb, bool flip, bool invert) {
   buf = fb;
   flipped = flip;
   inverted = invert;
+  landscape = false;
 }
+
+void setLandscape(bool on) { landscape = on; }
+int width() { return landscape ? LW : W; }
+int height() { return landscape ? LH : H; }
 
 void clear(uint8_t shade) {
   if (inverted) shade = 15 - shade;
@@ -58,6 +64,12 @@ void clear(uint8_t shade) {
 
 // Logical portrait (x, y) -> physical landscape (px, py).
 static inline bool toPhys(int x, int y, int &px, int &py) {
+  if (landscape) {
+    if (x < 0 || x >= LW || y < 0 || y >= LH) return false;
+    px = flipped ? PHYS_W - 1 - x : x;
+    py = flipped ? PHYS_H - 1 - y : y;
+    return true;
+  }
   if (x < 0 || x >= W || y < 0 || y >= H) return false;
   if (!flipped) {
     px = y;
@@ -150,38 +162,73 @@ int textWidth(const GFXfont *font, const char *s) {
   return w;
 }
 
-static void drawGlyph(const GFXfont *font, const GFXglyph *g, int x, int y, uint8_t fg) {
+// Returns the glyph's 4-bit coverage bitmap (two pixels per byte); *owned is
+// set when the caller must free() it.
+static uint8_t *glyphBitmap(const GFXfont *font, const GFXglyph *g, bool *owned) {
+  *owned = false;
   int bw = (g->width + 1) / 2;
   unsigned long size = (unsigned long)bw * g->height;
-  if (size == 0) return;
-
-  uint8_t *bitmap;
-  bool allocated = false;
-  if (font->compressed) {
-    bitmap = (uint8_t *)malloc(size);
-    if (!bitmap) return;
-    allocated = true;
-    if (!inflateBitmap(bitmap, size, &font->bitmap[g->data_offset], g->compressed_size)) {
-      free(bitmap);
-      return;
-    }
-  } else {
-    bitmap = &font->bitmap[g->data_offset];
+  if (size == 0) return nullptr;
+  if (!font->compressed) return &font->bitmap[g->data_offset];
+  uint8_t *bitmap = (uint8_t *)malloc(size);
+  if (!bitmap) return nullptr;
+  if (!inflateBitmap(bitmap, size, &font->bitmap[g->data_offset], g->compressed_size)) {
+    free(bitmap);
+    return nullptr;
   }
+  *owned = true;
+  return bitmap;
+}
 
+static inline void blend(int px, int py, uint8_t fg, int a) {
+  int old = getPixel(px, py);
+  int v = old + ((int)fg - old) * a / 15;  // blend onto what's there
+  pixel(px, py, (uint8_t)v);
+}
+
+static void drawGlyph(const GFXfont *font, const GFXglyph *g, int x, int y, uint8_t fg) {
+  bool owned;
+  uint8_t *bitmap = glyphBitmap(font, g, &owned);
+  if (!bitmap) return;
+  int bw = (g->width + 1) / 2;
   for (int row = 0; row < g->height; row++) {
     for (int col = 0; col < g->width; col++) {
       uint8_t b = bitmap[row * bw + col / 2];
       uint8_t a = (col & 1) ? (b >> 4) : (b & 0x0F);  // coverage 0..15
-      if (!a) continue;
-      int px = x + g->left + col;
-      int py = y - g->top + row;
-      int old = getPixel(px, py);
-      int v = old + ((int)fg - old) * a / 15;  // blend onto what's there
-      pixel(px, py, (uint8_t)v);
+      if (a) blend(x + g->left + col, y - g->top + row, fg, a);
     }
   }
-  if (allocated) free(bitmap);
+  if (owned) free(bitmap);
+}
+
+// Same, enlarged num/den times with bilinear smoothing so edges stay soft
+// instead of turning into steps.
+static void drawGlyphScaled(const GFXfont *font, const GFXglyph *g, int x, int y, int num,
+                            int den, uint8_t fg) {
+  bool owned;
+  uint8_t *bitmap = glyphBitmap(font, g, &owned);
+  if (!bitmap) return;
+  int bw = (g->width + 1) / 2;
+  auto cov = [&](int col, int row) -> int {
+    if (col < 0 || row < 0 || col >= g->width || row >= g->height) return 0;
+    uint8_t b = bitmap[row * bw + col / 2];
+    return (col & 1) ? (b >> 4) : (b & 0x0F);
+  };
+  int ox = x + g->left * num / den, oy = y - g->top * num / den;
+  int outW = (g->width * num + den - 1) / den, outH = (g->height * num + den - 1) / den;
+  for (int r = 0; r < outH; r++) {
+    int sy = ((2 * r + 1) * 128 * den) / num - 128;  // source position, 1/256 px
+    int r0 = sy >> 8, fy = sy & 255;                 // (arithmetic shift: floor)
+    for (int c = 0; c < outW; c++) {
+      int sx = ((2 * c + 1) * 128 * den) / num - 128;
+      int c0 = sx >> 8, fx = sx & 255;
+      int top = cov(c0, r0) * (256 - fx) + cov(c0 + 1, r0) * fx;
+      int bot = cov(c0, r0 + 1) * (256 - fx) + cov(c0 + 1, r0 + 1) * fx;
+      int a = (top * (256 - fy) + bot * fy + 32768) >> 16;
+      if (a) blend(ox + c, oy + r, fg, a > 15 ? 15 : a);
+    }
+  }
+  if (owned) free(bitmap);
 }
 
 void text(const GFXfont *font, const char *s, int x, int y, uint8_t fg) {
@@ -192,6 +239,45 @@ void text(const GFXfont *font, const char *s, int x, int y, uint8_t fg) {
     if (!g) continue;
     drawGlyph(font, g, x, y, fg);
     x += g->advance_x;
+  }
+}
+
+void inkSpan(const GFXfont *font, const char *s, int &left, int &right) {
+  left = right = 0;
+  if (!s) return;
+  int x = 0;
+  bool first = true;
+  uint32_t cp;
+  while ((cp = nextCodepoint(s))) {
+    const GFXglyph *g = glyphOrFallback(font, cp);
+    if (!g) continue;
+    if (g->width) {
+      if (first) left = x + g->left;
+      right = x + g->left + g->width;
+      first = false;
+    }
+    x += g->advance_x;
+  }
+}
+
+int textWidthScaled(const GFXfont *font, const char *s, int num, int den) {
+  return textWidth(font, s) * num / den;
+}
+
+void textScaled(const GFXfont *font, const char *s, int x, int y, int num, int den,
+                uint8_t fg) {
+  if (!s) return;
+  if (num == den) {
+    text(font, s, x, y, fg);
+    return;
+  }
+  int adv = 0;  // in font pixels, scaled when used so rounding doesn't add up
+  uint32_t cp;
+  while ((cp = nextCodepoint(s))) {
+    const GFXglyph *g = glyphOrFallback(font, cp);
+    if (!g) continue;
+    drawGlyphScaled(font, g, x + adv * num / den, y, num, den, fg);
+    adv += g->advance_x;
   }
 }
 

@@ -12,9 +12,10 @@
 
 static void savePgm(const std::string &path) {
   std::ofstream out(path, std::ios::binary);
-  out << "P5\n" << gfx::W << " " << gfx::H << "\n255\n";
-  for (int y = 0; y < gfx::H; y++)
-    for (int x = 0; x < gfx::W; x++) out.put((char)(gfx::screenPixel(x, y) * 17));
+  int w = gfx::width(), h = gfx::height();
+  out << "P5\n" << w << " " << h << "\n255\n";
+  for (int y = 0; y < h; y++)
+    for (int x = 0; x < w; x++) out.put((char)(gfx::screenPixel(x, y) * 17));
 }
 
 int main(int argc, char **argv) {
@@ -28,7 +29,7 @@ int main(int argc, char **argv) {
   std::vector<uint8_t> fb(gfx::FB_BYTES);
   gfx::begin(fb.data(), config["flip"] | false, config["invert"] | false);
   std::string dir = argv[2];
-  const char *names[] = {"lens", "cast", "crew", "notes"};
+  const char *names[] = {"lens", "cast", "crew", "notes", "slate"};
   for (int p = 0; p < PAGE_COUNT; p++) {
     renderPage(p, config, "82%", false);
     savePgm(dir + "/" + names[p] + ".pgm");

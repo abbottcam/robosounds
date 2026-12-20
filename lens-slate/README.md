@@ -2,7 +2,7 @@
 
 A DIY e-paper lens chart for the camera body, built on the **LilyGo T5 4.7" S3 E-Paper Pro**
 (the version with a case and built-in battery). It also builds for the plain T5 4.7" boards.
-It has four pages: **Lens**, **Cast**, **Crew** and **Notes**, and you edit everything from your phone over Wi-Fi.
+It has five pages: **Lens**, **Cast**, **Crew**, **Notes** and an **insert slate**, and you edit everything from your phone over Wi-Fi.
 You don't need an app.
 
 ![Screens](docs/screens.png)
@@ -30,12 +30,27 @@ The cast page ("runs and rides") is a table of **ID | Character | Cast**. Add a 
 page to split it into groups, such as who's in which car. Long names wrap onto two lines, and the
 table switches to a narrower font if needed so names aren't cut off.
 
+### Insert slate
+
+Take the slate off the camera, turn it sideways and it's a clapperboard: production title, big
+**ROLL / SCENE / TAKE**, director, DOP, camera, date, frame rate, and **INT/EXT**, **DAY/NIGHT**,
+**SYNC/MOS** with the chosen one in black.
+
+![Insert slate](docs/slate.png)
+
+- On the slate, **hold the button for 1 second** for the next take (it's saved, so it survives
+  power-off). A short press still changes page; 3 seconds still opens edit mode.
+- Fill it in under **Insert slate** on the edit page. The date fills in from your phone
+  (**Today** button); changing the scene there starts the takes again at 1.
+- Don't need it? Untick **Show the slate page** and it drops out of the page cycle.
+
 ## Using it
 
 | Action | What happens |
 |---|---|
 | Power on / reset | Shows the Lens page, then sleeps |
-| Short press of the button | Next page (Lens → Cast → Crew → Notes), then sleeps |
+| Short press of the button | Next page (Lens → Cast → Crew → Notes → Slate), then sleeps |
+| Hold the button 1 s on the slate | Next take |
 | Double-tap the screen (Pro) | Next page. Can be set to single tap or off on the edit page |
 | Hold the button for 3 s | **Edit mode**: the screen shows a Wi-Fi name and password |
 | In edit mode, join that Wi-Fi on your phone | The edit page pops up (or go to `http://192.168.4.1`) |

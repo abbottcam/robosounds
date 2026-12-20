@@ -35,6 +35,8 @@ static const char *CONFIG_PATH = "/slate.json";
 static const char *MYLENSES_PATH = "/mylenses.json";  // the phone's "My lenses" library
 static const size_t MAX_MY_LENSES = 150;
 static const uint32_t HOLD_FOR_EDIT_MS = 3000;
+// On the slate page, a press this long (but under HOLD_FOR_EDIT_MS) is "next take".
+static const uint32_t HOLD_FOR_TAKE_MS = 1000;
 static const uint32_t EDIT_TIMEOUT_MS = 10UL * 60UL * 1000UL;  // 10 minutes
 
 static const size_t MAX_LENSES = 12;
@@ -120,7 +122,29 @@ static void loadDefaults() {
   }
   config["notes"] =
       "Hold the button for 3 seconds to edit this slate from your phone.\n\n"
-      "A short press flips between Lens, Cast, Crew and Notes.";
+      "A short press flips between Lens, Cast, Crew, Notes and the insert "
+      "slate. On the slate, hold the button for 1 second for the next take.";
+  config["slatePage"] = true;
+  JsonObject slate = config["slate"].to<JsonObject>();
+  slate["production"] = "PRODUCTION";
+  slate["roll"] = "A001";
+  slate["scene"] = "1";
+  slate["take"] = 1;
+  slate["director"] = "";
+  slate["dop"] = "";
+  slate["cam"] = "A";
+  slate["date"] = "";
+  slate["fps"] = "25";
+  slate["intExt"] = "INT";
+  slate["dayNight"] = "DAY";
+  slate["sound"] = "SYNC";
+}
+
+// Keeps only one of the allowed words ("" if none matches).
+static const char *oneOf(const char *v, const char *a, const char *b) {
+  if (v && strcmp(v, a) == 0) return a;
+  if (v && strcmp(v, b) == 0) return b;
+  return "";
 }
 
 static bool loadConfig() {
@@ -184,6 +208,23 @@ static bool sanitizeInto(JsonDocument &in, JsonDocument &out) {
   }
 
   out["notes"] = clip(in["notes"] | "", MAX_NOTES_CHARS);
+
+  out["slatePage"] = in["slatePage"] | true;
+  JsonObject si = in["slate"];
+  JsonObject so = out["slate"].to<JsonObject>();
+  so["production"] = clip(si["production"] | "", MAX_FIELD_CHARS);
+  so["roll"] = clip(si["roll"] | "", 8);
+  so["scene"] = clip(si["scene"] | "", 8);
+  int take = si["take"] | 1;
+  so["take"] = take < 1 ? 1 : take > 999 ? 999 : take;
+  so["director"] = clip(si["director"] | "", 32);
+  so["dop"] = clip(si["dop"] | "", 32);
+  so["cam"] = clip(si["cam"] | "", 3);
+  so["date"] = clip(si["date"] | "", 16);
+  so["fps"] = clip(si["fps"] | "", 8);
+  so["intExt"] = oneOf(si["intExt"].as<const char *>(), "INT", "EXT");
+  so["dayNight"] = oneOf(si["dayNight"].as<const char *>(), "DAY", "NIGHT");
+  so["sound"] = oneOf(si["sound"].as<const char *>(), "SYNC", "MOS");
   return true;
 }
 
@@ -213,8 +254,15 @@ static int tapMode() {
   return t == "off" ? 0 : t == "single" ? 1 : 2;
 }
 
+static uint8_t pageAfter(uint8_t page) {
+  do {
+    page = (page + 1) % PAGE_COUNT;
+  } while (!pageEnabled(page, config));
+  return page;
+}
+
 static void nextPage() {
-  currentPage = (currentPage + 1) % PAGE_COUNT;
+  currentPage = pageAfter(currentPage);
   Serial.printf("[slate] showing page %d\n", currentPage);
   showPage(currentPage);
 }
@@ -226,14 +274,43 @@ static void goToSleep() {
 
 static bool buttonDown() { return digitalRead(boardButtonPin()) == LOW; }
 
-// Returns true if the button is held for HOLD_FOR_EDIT_MS.
-static bool heldForEdit() {
+static void startEditMode();
+
+enum Press { PRESS_SHORT, PRESS_TAKE, PRESS_EDIT };
+
+// Waits for the button to be let go (or held long enough for edit mode) and
+// says how long it was held.
+static Press readPress() {
   uint32_t start = millis();
   while (buttonDown()) {
-    if (millis() - start >= HOLD_FOR_EDIT_MS) return true;
+    if (millis() - start >= HOLD_FOR_EDIT_MS) return PRESS_EDIT;
     delay(10);
   }
-  return false;
+  return millis() - start >= HOLD_FOR_TAKE_MS ? PRESS_TAKE : PRESS_SHORT;
+}
+
+// Next take on the insert slate, saved so it survives power-off.
+static void nextTake() {
+  JsonObject slate = config["slate"];
+  if (slate.isNull()) slate = config["slate"].to<JsonObject>();
+  int take = slate["take"] | 0;
+  slate["take"] = take >= 999 ? 1 : take + 1;
+  saveConfig();
+  Serial.printf("[slate] take %d\n", (int)(slate["take"] | 1));
+  showPage(PAGE_SLATE);
+}
+
+// Handles a button press on the page screens. Returns false if it started
+// edit mode.
+static bool handlePress() {
+  Press p = readPress();
+  if (p == PRESS_EDIT) {
+    startEditMode();
+    return false;
+  }
+  if (p == PRESS_TAKE && currentPage == PAGE_SLATE) nextTake();
+  else nextPage();
+  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -465,18 +542,14 @@ void setup() {
 
   bool wokeByButton = wake == ESP_SLEEP_WAKEUP_EXT0;
 
+  if (!pageEnabled(currentPage, config)) currentPage = PAGE_LENS;
   if (wokeByButton) {
-    if (heldForEdit()) {
-      startEditMode();
-      return;  // loop() runs the web server
-    }
-    currentPage = (currentPage + 1) % PAGE_COUNT;
+    if (!handlePress()) return;  // edit mode: loop() runs the web server
   } else {
     currentPage = PAGE_LENS;  // fresh power-on or reset
+    Serial.printf("[slate] showing page %d\n", currentPage);
+    showPage(currentPage);
   }
-
-  Serial.printf("[slate] showing page %d\n", currentPage);
-  showPage(currentPage);
   if (tapMode()) {
     awakeMode = true;  // loop() light-sleeps and waits for taps
     return;
@@ -488,11 +561,7 @@ void setup() {
 static void tapLoop() {
   BoardEvent ev = boardLightSleep();
   if (ev == EVENT_BUTTON) {
-    if (heldForEdit()) {
-      startEditMode();
-      return;
-    }
-    nextPage();
+    if (!handlePress()) return;
   } else if (ev == EVENT_TOUCH) {
     if (tapMode() == 1 || boardSecondTap()) nextPage();
   }

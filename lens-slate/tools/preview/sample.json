@@ -113,5 +113,19 @@
       "character": "LEO",
       "actor": "Actor Name"
     }
-  ]
+  ],
+  "slate": {
+    "production": "THE LONG GOODBYE",
+    "roll": "A004",
+    "scene": "42B",
+    "take": 3,
+    "director": "Sam Director",
+    "dop": "Alex Camera",
+    "cam": "A",
+    "date": "20 Dec 2026",
+    "fps": "25",
+    "intExt": "INT",
+    "dayNight": "NIGHT",
+    "sound": "SYNC"
+  }
 }

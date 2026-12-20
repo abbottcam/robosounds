@@ -18,7 +18,7 @@ using namespace gfx;
 static const GFXfont *BODY = &FiraSans;
 static const GFXfont *SMALL = &Roboto12;
 
-static const char *PAGE_NAMES[PAGE_COUNT] = {"LENS", "CAST", "CREW", "NOTES"};
+static const char *PAGE_NAMES[PAGE_COUNT] = {"LENS", "CAST", "CREW", "NOTES", "SLATE"};
 
 // Layout (portrait, 540 x 960)
 static const int HEADER_H = 58;
@@ -29,16 +29,31 @@ static const int FOOTER_Y = 912;
 
 // ---------------------------------------------------------------------------
 
-static void drawTabs(uint8_t active) {
-  const int tabW = W / PAGE_COUNT;
-  for (uint8_t i = 0; i < PAGE_COUNT; i++) {
-    int x = i * tabW;
-    int base = centredBaseline(&Roboto18, 0, HEADER_H);
+bool pageEnabled(uint8_t page, JsonDocument &config) {
+  if (page >= PAGE_COUNT) return false;
+  if (page == PAGE_SLATE) return config["slatePage"] | true;
+  return true;
+}
+
+static void drawTabs(uint8_t active, JsonDocument &config) {
+  uint8_t shown[PAGE_COUNT];
+  uint8_t n = 0;
+  for (uint8_t i = 0; i < PAGE_COUNT; i++)
+    if (pageEnabled(i, config)) shown[n++] = i;
+  const int tabW = W / n;
+  // Five tabs don't fit in the usual font.
+  const GFXfont *tf = tf;
+  for (uint8_t t = 0; t < n; t++)
+    if (textWidth(tf, PAGE_NAMES[shown[t]]) > tabW - 12) tf = SMALL;
+  for (uint8_t t = 0; t < n; t++) {
+    uint8_t i = shown[t];
+    int x = t * tabW;
+    int base = centredBaseline(tf, 0, HEADER_H);
     if (i == active) {
       fillRect(x, 0, tabW, HEADER_H, BLACK);
-      textCentered(&Roboto18, PAGE_NAMES[i], x + tabW / 2, base, WHITE);
+      textCentered(tf, PAGE_NAMES[i], x + tabW / 2, base, WHITE);
     } else {
-      textCentered(&Roboto18, PAGE_NAMES[i], x + tabW / 2, base, DARK);
+      textCentered(tf, PAGE_NAMES[i], x + tabW / 2, base, DARK);
     }
   }
   hline(0, HEADER_H, W, 3);
@@ -461,9 +476,158 @@ static void drawNotesPage(JsonDocument &cfg) {
 
 // ---------------------------------------------------------------------------
 
-void renderPage(uint8_t page, JsonDocument &config, const char *battery, bool firstRunHint) {
+// ---------------------------------------------------------------------------
+// Insert slate: landscape, 960 x 540, laid out like a clapperboard.
+
+static const int SW = LW, SH = LH;
+static const int LINE = 3;
+
+// A cell with a small label in the top-left corner.
+static void slateLabel(const char *label, int x, int y) {
+  text(SMALL, label, x + 12, y + 28, DARK);
+}
+
+// Draws `value` centred in the box, as big as fits: up to 3x Roboto32, in
+// half steps.
+static void bigValue(const char *value, int x, int y, int w, int h) {
+  if (!value || !*value) return;
+  const GFXfont *f = &Roboto32;
+  int half = 6;  // size in halves: 6 = 3x
+  while (half > 2 && textWidthScaled(f, value, half, 2) > w - 24) half--;
+  char shown[48];
+  fit(f, value, w - 24, shown, sizeof(shown));
+  const char *s = half > 2 ? value : shown;
+  int capH = f->ascender * 72 / 100 * half / 2;
+  int base = y + (h + capH) / 2;
+  // Centre the ink itself: a "1" has lots of space on its left.
+  int l, r;
+  inkSpan(f, s, l, r);
+  l = l * half / 2;
+  r = r * half / 2;
+  textScaled(f, s, x + (w - (r - l)) / 2 - l, base, half, 2);
+}
+
+static const GFXfont *biggestThatFits(const GFXfont *const *fonts, int count,
+                                      const char *const *texts, int ntexts, int maxW) {
+  for (int i = 0; i < count; i++) {
+    bool ok = true;
+    for (int j = 0; j < ntexts; j++)
+      if (textWidth(fonts[i], texts[j]) > maxW) ok = false;
+    if (ok) return fonts[i];
+  }
+  return fonts[count - 1];
+}
+
+// A value under a label in a small cell, in the biggest font that fits.
+static void smallValue(const char *value, int x, int y, int w, int h, bool large = false) {
+  if (!value || !*value) return;
+  static const GFXfont *const fonts[] = {&Roboto32, &FiraSans, &Roboto18};
+  const GFXfont *f = biggestThatFits(large ? fonts : fonts + 1, large ? 3 : 2, &value, 1, w - 24);
+  char shown[64];
+  fit(f, value, w - 24, shown, sizeof(shown));
+  const int labelH = 34;
+  textCentered(f, shown, x + w / 2, centredBaseline(f, y + labelH, h - labelH - 4));
+}
+
+// Options side by side; the chosen one is drawn white on black.
+static void choice(const char *const *options, int count, const char *chosen, int x, int y,
+                   int w, int h) {
+  int ow = w / count;
+  static const GFXfont *const fonts[] = {&Roboto32, &FiraSans, &Roboto18};
+  const GFXfont *f = biggestThatFits(fonts, 3, options, count, ow - 20);
+  for (int i = 0; i < count; i++) {
+    int ox = x + i * ow;
+    bool on = chosen && strcmp(chosen, options[i]) == 0;
+    if (on) fillRect(ox + 6, y + 8, ow - 12, h - 16, BLACK);
+    textCentered(f, options[i], ox + ow / 2, centredBaseline(f, y, h), on ? WHITE : DARK);
+  }
+}
+
+static void drawSlatePage(JsonDocument &config) {
+  JsonObject s = config["slate"];
+  setLandscape(true);
   clear();
-  drawTabs(page);
+
+  // Title band
+  const int titleH = 80;
+  fillRect(0, 0, SW, titleH, BLACK);
+  const char *prod = s["production"] | "";
+  char title[96];
+  fit(&Roboto32, *prod ? prod : "PRODUCTION", SW - 40, title, sizeof(title));
+  textCentered(&Roboto32, title, SW / 2, centredBaseline(&Roboto32, 0, titleH), WHITE);
+
+  // ROLL | SCENE | TAKE
+  const int bigTop = titleH, bigH = 260;
+  const int c1 = 300, c2 = 660;  // column edges
+  char take[8];
+  int t = s["take"] | 1;
+  snprintf(take, sizeof(take), "%d", t);
+  slateLabel("ROLL", 0, bigTop);
+  slateLabel("SCENE", c1, bigTop);
+  slateLabel("TAKE", c2, bigTop);
+  bigValue(s["roll"] | "", 0, bigTop + 24, c1, bigH - 24);
+  bigValue(s["scene"] | "", c1, bigTop + 24, c2 - c1, bigH - 24);
+  bigValue(take, c2, bigTop + 24, SW - c2, bigH - 24);
+  vline(c1, bigTop, bigH, LINE);
+  vline(c2, bigTop, bigH, LINE);
+
+  // DIRECTOR | DOP | CAM | DATE
+  const int midTop = bigTop + bigH, midH = 106;
+  hline(0, midTop, SW, LINE);
+  const int d1 = 320, d2 = 620, d3 = 720;
+  slateLabel("DIRECTOR", 0, midTop);
+  slateLabel("DOP", d1, midTop);
+  slateLabel("CAM", d2, midTop);
+  slateLabel("DATE", d3, midTop);
+  smallValue(s["director"] | "", 0, midTop, d1, midH);
+  smallValue(s["dop"] | "", d1, midTop, d2 - d1, midH);
+  smallValue(s["cam"] | "", d2, midTop, d3 - d2, midH, true);
+  smallValue(s["date"] | "", d3, midTop, SW - d3, midH);
+  vline(d1, midTop, midH, LINE);
+  vline(d2, midTop, midH, LINE);
+  vline(d3, midTop, midH, LINE);
+
+  // INT EXT | DAY NIGHT | SYNC MOS | 25 FPS
+  const int lowTop = midTop + midH, lowH = SH - lowTop;
+  hline(0, lowTop, SW, LINE);
+  const int e1 = 220, e2 = 520, e3 = 780;
+  static const char *const intExt[] = {"INT", "EXT"};
+  static const char *const dayNight[] = {"DAY", "NIGHT"};
+  static const char *const sound[] = {"SYNC", "MOS"};
+  choice(intExt, 2, s["intExt"] | "", 0, lowTop, e1, lowH);
+  choice(dayNight, 2, s["dayNight"] | "", e1, lowTop, e2 - e1, lowH);
+  choice(sound, 2, s["sound"] | "", e2, lowTop, e3 - e2, lowH);
+  const char *fps = s["fps"] | "";
+  if (*fps) {
+    char f[24];
+    snprintf(f, sizeof(f), "%s FPS", fps);
+    static const GFXfont *const fonts[] = {&Roboto32, &FiraSans, &Roboto18};
+    const int maxW = SW - e3 - 20;
+    const char *txt = f;
+    const GFXfont *ff = biggestThatFits(fonts, 3, &txt, 1, maxW);
+    if (textWidth(ff, f) > maxW) {  // e.g. 23.976: just the number
+      txt = fps;
+      ff = biggestThatFits(fonts, 3, &txt, 1, maxW);
+    }
+    char shown[24];
+    fit(ff, txt, maxW, shown, sizeof(shown));
+    textCentered(ff, shown, (e3 + SW) / 2, centredBaseline(ff, lowTop, lowH));
+  }
+  vline(e1, lowTop, lowH, LINE);
+  vline(e2, lowTop, lowH, LINE);
+  vline(e3, lowTop, lowH, LINE);
+
+  frame(0, 0, SW, SH, LINE);
+}
+
+void renderPage(uint8_t page, JsonDocument &config, const char *battery, bool firstRunHint) {
+  if (page == PAGE_SLATE) {
+    drawSlatePage(config);  // full screen: no tabs or footer
+    return;
+  }
+  setLandscape(false);
+  clear();
+  drawTabs(page, config);
   switch (page) {
     case PAGE_LENS: drawLensPage(config); break;
     case PAGE_CAST: drawCastPage(config); break;
@@ -492,6 +656,7 @@ static void drawWifiIcon(int cx, int cy, bool connected) {
 
 void renderEditScreen(const char *ssid, const char *password, const char *status,
                       bool connected) {
+  setLandscape(false);
   clear();
   fillRect(0, 0, W, HEADER_H, BLACK);
   textCentered(&Roboto18, "EDIT MODE", W / 2, centredBaseline(&Roboto18, 0, HEADER_H), WHITE);

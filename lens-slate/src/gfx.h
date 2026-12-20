@@ -12,8 +12,10 @@
 
 namespace gfx {
 
-constexpr int W = 540;
+constexpr int W = 540;   // portrait size
 constexpr int H = 960;
+constexpr int LW = 960;  // landscape size (setLandscape(true))
+constexpr int LH = 540;
 
 // Framebuffer: the panel's native 960 x 540 landscape layout, 4 bits per
 // pixel, two pixels per byte (even x in the low nibble).
@@ -35,6 +37,12 @@ constexpr uint8_t WHITE = 15;
 void begin(uint8_t *fb, bool flip, bool invert = false);
 void clear(uint8_t shade = WHITE);
 
+// Landscape: logical 960 x 540, the slate held sideways (portrait top to the
+// left). Stays set until changed; begin() goes back to portrait.
+void setLandscape(bool on);
+int width();   // current logical size
+int height();
+
 void pixel(int x, int y, uint8_t shade);
 uint8_t getPixel(int x, int y);
 uint8_t screenPixel(int x, int y);  // what the panel will show (after invert)
@@ -48,6 +56,15 @@ int textWidth(const GFXfont *font, const char *s);
 void text(const GFXfont *font, const char *s, int x, int y, uint8_t fg = BLACK);
 void textRight(const GFXfont *font, const char *s, int rightX, int y, uint8_t fg = BLACK);
 void textCentered(const GFXfont *font, const char *s, int centerX, int y, uint8_t fg = BLACK);
+
+// Text drawn bigger (smoothed), for the slate's big numbers. The size is
+// multiplied by num/den, e.g. 5/2 for two and a half times.
+int textWidthScaled(const GFXfont *font, const char *s, int num, int den = 1);
+void textScaled(const GFXfont *font, const char *s, int x, int y, int num, int den = 1,
+                uint8_t fg = BLACK);
+
+// Horizontal extent of the ink (not the spacing) of s drawn at x = 0.
+void inkSpan(const GFXfont *font, const char *s, int &left, int &right);
 
 // Copies s into out, shortened with "..." so it fits in maxW pixels.
 void fit(const GFXfont *font, const char *s, int maxW, char *out, size_t outSize);

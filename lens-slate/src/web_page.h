@@ -56,6 +56,24 @@ static const char WEB_PAGE[] PROGMEM = R"rawliteral(<!doctype html>
           font:600 17px -apple-system, system-ui, sans-serif; }
   #status { font-size:14px; color:var(--muted); min-width:90px; }
   .tip { font-size:13px; color:var(--muted); margin:6px 0 0; }
+  .f { display:block; font-size:12px; color:var(--muted); }
+  .f input { margin-top:3px; }
+  .g2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px; }
+  .g3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; margin-bottom:8px; }
+  .take { display:flex; gap:4px; margin-top:3px; }
+  .take input { text-align:center; padding-left:2px; padding-right:2px; }
+  .take #sTake { font-size:20px; font-weight:600; }
+  .take #sDate { text-align:left; padding-left:8px; }
+  .take button { min-width:64px; font-size:22px !important; }
+  .take button, .today { border:1px solid var(--line); background:transparent; color:var(--ink);
+         border-radius:8px; font:inherit; min-width:36px; }
+  .take .today { margin-top:0; padding:0 14px; font-size:16px !important; min-width:0; }
+  .seg { display:flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; margin-top:3px; }
+  .seg button { flex:1; border:0; background:transparent; color:var(--ink); font:600 14px -apple-system, system-ui, sans-serif;
+         padding:10px 4px; }
+  .seg button + button { border-left:1px solid var(--line); }
+  .seg button.on { background:var(--accent); color:var(--bg); }
+  #slateFields[hidden] { display:none; }
 </style>
 </head>
 <body>
@@ -136,6 +154,39 @@ static const char WEB_PAGE[] PROGMEM = R"rawliteral(<!doctype html>
 <div class="card">
   <h2>NOTES</h2>
   <textarea id="notes" maxlength="1500" placeholder="Anything you want on set..."></textarea>
+</div>
+
+<div class="card">
+  <h2>INSERT SLATE</h2>
+  <label class="chk" style="margin-top:0"><input type="checkbox" id="slatePage"> Show the slate page</label>
+  <div id="slateFields">
+    <label class="f" style="margin-top:12px">Production<input id="sProduction" maxlength="40"></label>
+    <div class="g2" style="margin-top:8px">
+      <label class="f">Roll<input id="sRoll" maxlength="8" placeholder="A001"></label>
+      <label class="f">Scene<input id="sScene" maxlength="8" placeholder="42B"></label>
+    </div>
+    <div class="f" style="margin-bottom:8px">Take<div class="take">
+      <button type="button" id="takeDown">&minus;</button>
+      <input id="sTake" type="number" inputmode="numeric" min="1" max="999" value="1">
+      <button type="button" id="takeUp">+</button></div></div>
+    <div class="g2">
+      <label class="f">Director<input id="sDirector" maxlength="32"></label>
+      <label class="f">DOP<input id="sDop" maxlength="32"></label>
+    </div>
+    <div class="g2">
+      <label class="f">Camera<input id="sCam" maxlength="3" placeholder="A" style="text-transform:uppercase"></label>
+      <label class="f">FPS<input id="sFps" maxlength="8" placeholder="25"></label>
+    </div>
+    <div class="f" style="margin-bottom:8px">Date<div class="take"><input id="sDate" maxlength="16">
+      <button type="button" class="today" id="sToday">Today</button></div></div>
+    <div class="g3">
+      <div class="f"><div class="seg" data-key="intExt"><button type="button">INT</button><button type="button">EXT</button></div></div>
+      <div class="f"><div class="seg" data-key="dayNight"><button type="button">DAY</button><button type="button">NIGHT</button></div></div>
+      <div class="f"><div class="seg" data-key="sound"><button type="button">SYNC</button><button type="button">MOS</button></div></div>
+    </div>
+    <p class="tip">On the slate, hold the button for 1 second for the next take (a short press still changes page).
+      Changing the scene here starts the takes again at 1.</p>
+  </div>
 </div>
 
 <div class="bar">
@@ -237,8 +288,46 @@ function collect() {
     crew: [...$('crew').children].map(vals)
       .filter(v => v[0] || v[1]).map(([role, name, phone]) => ({ role, name, phone })),
     notes: clean($('notes').value).replace(/\r/g, '').trim(),
+    slatePage: $('slatePage').checked,
+    slate: collectSlate(),
   };
 }
+
+// --- Insert slate ---
+const SLATE_FIELDS = { production: 'sProduction', roll: 'sRoll', scene: 'sScene', director: 'sDirector',
+                       dop: 'sDop', cam: 'sCam', fps: 'sFps', date: 'sDate' };
+function todayText() {
+  return new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+function setTake(n) { $('sTake').value = Math.min(999, Math.max(1, parseInt(n, 10) || 1)); }
+function collectSlate() {
+  const o = {};
+  for (const [k, id] of Object.entries(SLATE_FIELDS)) o[k] = clean($(id).value).trim();
+  o.cam = o.cam.toUpperCase();
+  o.take = Math.min(999, Math.max(1, parseInt($('sTake').value, 10) || 1));
+  document.querySelectorAll('.seg').forEach(seg => {
+    const on = seg.querySelector('button.on');
+    o[seg.dataset.key] = on ? on.textContent : '';
+  });
+  return o;
+}
+function fillSlate(s) {
+  s = s || {};
+  for (const [k, id] of Object.entries(SLATE_FIELDS)) $(id).value = s[k] || '';
+  setTake(s.take || 1);
+  document.querySelectorAll('.seg').forEach(seg => seg.querySelectorAll('button').forEach(b =>
+    b.classList.toggle('on', b.textContent === s[seg.dataset.key])));
+}
+document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
+  const was = b.classList.contains('on');
+  b.parentNode.querySelectorAll('button').forEach(x => x.classList.remove('on'));
+  if (!was) b.classList.add('on');  // tap the chosen one again to clear it
+});
+$('takeUp').onclick = () => setTake((parseInt($('sTake').value, 10) || 0) + 1);
+$('takeDown').onclick = () => setTake((parseInt($('sTake').value, 10) || 2) - 1);
+$('sScene').addEventListener('change', () => setTake(1));
+$('sToday').onclick = () => { $('sDate').value = todayText(); };
+$('slatePage').onchange = () => { $('slateFields').hidden = !$('slatePage').checked; };
 
 $('addLens').onclick = () => addLens();
 $('addCrew').onclick = () => addCrew();
@@ -644,6 +733,10 @@ fetch('/data').then(r => r.json()).then(d => {
   (d.cast || []).forEach(addCast);
   (d.crew || []).forEach(addCrew);
   $('notes').value = d.notes || '';
+  $('slatePage').checked = d.slatePage !== false;
+  $('slateFields').hidden = !$('slatePage').checked;
+  fillSlate(d.slate);
+  if (!$('sDate').value) $('sDate').value = todayText();
   refreshCounts();
   $('status').textContent = '';
 }).catch(() => { $('status').textContent = 'Offline?'; refreshCounts(); });
