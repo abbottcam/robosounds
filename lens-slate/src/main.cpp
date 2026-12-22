@@ -141,6 +141,7 @@ static void loadDefaults() {
   slate["showIntExt"] = true;
   slate["showDayNight"] = true;
   slate["showSound"] = true;
+  slate["showFps"] = true;
 }
 
 // Keeps only one of the allowed words ("" if none matches).
@@ -231,6 +232,7 @@ static bool sanitizeInto(JsonDocument &in, JsonDocument &out) {
   so["showIntExt"] = si["showIntExt"] | true;
   so["showDayNight"] = si["showDayNight"] | true;
   so["showSound"] = si["showSound"] | true;
+  so["showFps"] = si["showFps"] | true;
   return true;
 }
 

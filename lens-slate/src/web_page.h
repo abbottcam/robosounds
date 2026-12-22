@@ -181,10 +181,11 @@ static const char WEB_PAGE[] PROGMEM = R"rawliteral(<!doctype html>
     <div class="f" style="margin-bottom:8px">Date<div class="take"><input id="sDate" maxlength="16">
       <button type="button" class="today" id="sToday">Today</button></div></div>
     <div class="f" style="margin-bottom:4px">Show on the slate</div>
-    <div class="g3" style="margin-bottom:4px">
+    <div style="display:flex;flex-wrap:wrap;gap:6px 18px;margin-bottom:8px">
       <label class="chk" style="margin-top:0;font-size:14px"><input type="checkbox" class="segShow" data-key="intExt"> INT/EXT</label>
       <label class="chk" style="margin-top:0;font-size:14px"><input type="checkbox" class="segShow" data-key="dayNight"> DAY/NIGHT</label>
       <label class="chk" style="margin-top:0;font-size:14px"><input type="checkbox" class="segShow" data-key="sound"> SYNC/MOS</label>
+      <label class="chk" style="margin-top:0;font-size:14px"><input type="checkbox" id="showFps"> FPS</label>
     </div>
     <div class="g3">
       <div class="f"><div class="seg" data-key="intExt"><button type="button">INT</button><button type="button">EXT</button></div></div>
@@ -308,10 +309,12 @@ function todayText() {
 }
 const SEG_SHOW = { intExt: 'showIntExt', dayNight: 'showDayNight', sound: 'showSound' };
 function showSegs() {
+  $('sFps').closest('label').style.visibility = $('showFps').checked ? '' : 'hidden';
   document.querySelectorAll('.segShow').forEach(c =>
     document.querySelector('.seg[data-key=' + c.dataset.key + ']').classList.toggle('off', !c.checked));
 }
 document.querySelectorAll('.segShow').forEach(c => c.onchange = showSegs);
+$('showFps').onchange = showSegs;
 function setTake(n) { $('sTake').value = Math.min(999, Math.max(1, parseInt(n, 10) || 1)); }
 function collectSlate() {
   const o = {};
@@ -323,6 +326,7 @@ function collectSlate() {
     o[seg.dataset.key] = on ? on.textContent : '';
   });
   document.querySelectorAll('.segShow').forEach(c => o[SEG_SHOW[c.dataset.key]] = c.checked);
+  o.showFps = $('showFps').checked;
   return o;
 }
 function fillSlate(s) {
@@ -332,6 +336,7 @@ function fillSlate(s) {
   document.querySelectorAll('.seg').forEach(seg => seg.querySelectorAll('button').forEach(b =>
     b.classList.toggle('on', b.textContent === s[seg.dataset.key])));
   document.querySelectorAll('.segShow').forEach(c => c.checked = s[SEG_SHOW[c.dataset.key]] !== false);
+  $('showFps').checked = s.showFps !== false;
   showSegs();
 }
 document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {

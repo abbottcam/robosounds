@@ -562,6 +562,7 @@ static void drawSlatePage(JsonDocument &config) {
   const bool showIE = s["showIntExt"] | true;
   const bool showDN = s["showDayNight"] | true;
   const bool showSnd = s["showSound"] | true;
+  const bool showFps = s["showFps"] | true;
   const bool lowRow = showIE || showDN || showSnd;
   const int bigTop = titleH, bigH = lowRow ? 260 : 310;
   const int c1 = 300, c2 = 660;  // column edges
@@ -580,8 +581,8 @@ static void drawSlatePage(JsonDocument &config) {
   // DIRECTOR | DOP | CAM | DATE   (and FPS when there's no bottom row)
   const int midTop = bigTop + bigH, midH = lowRow ? 106 : SH - midTop;
   hline(0, midTop, SW, LINE);
-  const char *fps = s["fps"] | "";
-  if (lowRow) {
+  const char *fps = showFps ? (s["fps"] | "") : "";
+  if (lowRow || !showFps) {
     const int d1 = 320, d2 = 620, d3 = 720;
     slateLabel("DIRECTOR", 0, midTop);
     slateLabel("DOP", d1, midTop);
@@ -614,11 +615,16 @@ static void drawSlatePage(JsonDocument &config) {
     return;
   }
 
+  if (!lowRow) {  // nothing for a bottom row
+    frame(0, 0, SW, SH, LINE);
+    return;
+  }
+
   // INT EXT | DAY NIGHT | SYNC MOS | 25 FPS: the chosen groups share the
   // space left of the FPS cell.
   const int lowTop = midTop + midH, lowH = SH - lowTop;
   hline(0, lowTop, SW, LINE);
-  const int e3 = 780;
+  const int e3 = showFps ? 780 : SW;  // FPS cell on the right, if wanted
   static const char *const intExt[] = {"INT", "EXT"};
   static const char *const dayNight[] = {"DAY", "NIGHT"};
   static const char *const sound[] = {"SYNC", "MOS"};
@@ -634,9 +640,9 @@ static void drawSlatePage(JsonDocument &config) {
     int gw = e3 * g.weight / total;
     choice(g.opts, 2, s[g.key] | "", gx, lowTop, gw, lowH);
     gx += gw;
-    vline(gx, lowTop, lowH, LINE);
+    if (gx < SW - LINE) vline(gx, lowTop, lowH, LINE);
   }
-  if (*fps) {
+  if (showFps && *fps) {
     char f[24];
     snprintf(f, sizeof(f), "%s FPS", fps);
     static const GFXfont *const fonts[] = {&Roboto32, &FiraSans, &Roboto18};
