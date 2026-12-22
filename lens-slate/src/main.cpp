@@ -138,6 +138,9 @@ static void loadDefaults() {
   slate["intExt"] = "INT";
   slate["dayNight"] = "DAY";
   slate["sound"] = "SYNC";
+  slate["showIntExt"] = true;
+  slate["showDayNight"] = true;
+  slate["showSound"] = true;
 }
 
 // Keeps only one of the allowed words ("" if none matches).
@@ -225,6 +228,9 @@ static bool sanitizeInto(JsonDocument &in, JsonDocument &out) {
   so["intExt"] = oneOf(si["intExt"].as<const char *>(), "INT", "EXT");
   so["dayNight"] = oneOf(si["dayNight"].as<const char *>(), "DAY", "NIGHT");
   so["sound"] = oneOf(si["sound"].as<const char *>(), "SYNC", "MOS");
+  so["showIntExt"] = si["showIntExt"] | true;
+  so["showDayNight"] = si["showDayNight"] | true;
+  so["showSound"] = si["showSound"] | true;
   return true;
 }
 

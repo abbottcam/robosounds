@@ -557,7 +557,13 @@ static void drawSlatePage(JsonDocument &config) {
   textCentered(&Roboto32, title, SW / 2, centredBaseline(&Roboto32, 0, titleH), WHITE);
 
   // ROLL | SCENE | TAKE
-  const int bigTop = titleH, bigH = 260;
+  // Which of INT/EXT, DAY/NIGHT, SYNC/MOS are wanted. With none, the bottom
+  // row goes: FPS moves up next to the date and the big numbers get taller.
+  const bool showIE = s["showIntExt"] | true;
+  const bool showDN = s["showDayNight"] | true;
+  const bool showSnd = s["showSound"] | true;
+  const bool lowRow = showIE || showDN || showSnd;
+  const int bigTop = titleH, bigH = lowRow ? 260 : 310;
   const int c1 = 300, c2 = 660;  // column edges
   char take[8];
   int t = s["take"] | 1;
@@ -571,33 +577,65 @@ static void drawSlatePage(JsonDocument &config) {
   vline(c1, bigTop, bigH, LINE);
   vline(c2, bigTop, bigH, LINE);
 
-  // DIRECTOR | DOP | CAM | DATE
-  const int midTop = bigTop + bigH, midH = 106;
+  // DIRECTOR | DOP | CAM | DATE   (and FPS when there's no bottom row)
+  const int midTop = bigTop + bigH, midH = lowRow ? 106 : SH - midTop;
   hline(0, midTop, SW, LINE);
-  const int d1 = 320, d2 = 620, d3 = 720;
-  slateLabel("DIRECTOR", 0, midTop);
-  slateLabel("DOP", d1, midTop);
-  slateLabel("CAM", d2, midTop);
-  slateLabel("DATE", d3, midTop);
-  smallValue(s["director"] | "", 0, midTop, d1, midH);
-  smallValue(s["dop"] | "", d1, midTop, d2 - d1, midH);
-  smallValue(s["cam"] | "", d2, midTop, d3 - d2, midH, true);
-  smallValue(s["date"] | "", d3, midTop, SW - d3, midH);
-  vline(d1, midTop, midH, LINE);
-  vline(d2, midTop, midH, LINE);
-  vline(d3, midTop, midH, LINE);
+  const char *fps = s["fps"] | "";
+  if (lowRow) {
+    const int d1 = 320, d2 = 620, d3 = 720;
+    slateLabel("DIRECTOR", 0, midTop);
+    slateLabel("DOP", d1, midTop);
+    slateLabel("CAM", d2, midTop);
+    slateLabel("DATE", d3, midTop);
+    smallValue(s["director"] | "", 0, midTop, d1, midH);
+    smallValue(s["dop"] | "", d1, midTop, d2 - d1, midH);
+    smallValue(s["cam"] | "", d2, midTop, d3 - d2, midH, true);
+    smallValue(s["date"] | "", d3, midTop, SW - d3, midH);
+    vline(d1, midTop, midH, LINE);
+    vline(d2, midTop, midH, LINE);
+    vline(d3, midTop, midH, LINE);
+  } else {
+    const int d1 = 250, d2 = 490, d3 = 580, d4 = 690;
+    slateLabel("DIRECTOR", 0, midTop);
+    slateLabel("DOP", d1, midTop);
+    slateLabel("CAM", d2, midTop);
+    slateLabel("FPS", d3, midTop);
+    slateLabel("DATE", d4, midTop);
+    smallValue(s["director"] | "", 0, midTop, d1, midH);
+    smallValue(s["dop"] | "", d1, midTop, d2 - d1, midH);
+    smallValue(s["cam"] | "", d2, midTop, d3 - d2, midH, true);
+    smallValue(fps, d3, midTop, d4 - d3, midH, true);
+    smallValue(s["date"] | "", d4, midTop, SW - d4, midH);
+    vline(d1, midTop, midH, LINE);
+    vline(d2, midTop, midH, LINE);
+    vline(d3, midTop, midH, LINE);
+    vline(d4, midTop, midH, LINE);
+    frame(0, 0, SW, SH, LINE);
+    return;
+  }
 
-  // INT EXT | DAY NIGHT | SYNC MOS | 25 FPS
+  // INT EXT | DAY NIGHT | SYNC MOS | 25 FPS: the chosen groups share the
+  // space left of the FPS cell.
   const int lowTop = midTop + midH, lowH = SH - lowTop;
   hline(0, lowTop, SW, LINE);
-  const int e1 = 220, e2 = 520, e3 = 780;
+  const int e3 = 780;
   static const char *const intExt[] = {"INT", "EXT"};
   static const char *const dayNight[] = {"DAY", "NIGHT"};
   static const char *const sound[] = {"SYNC", "MOS"};
-  choice(intExt, 2, s["intExt"] | "", 0, lowTop, e1, lowH);
-  choice(dayNight, 2, s["dayNight"] | "", e1, lowTop, e2 - e1, lowH);
-  choice(sound, 2, s["sound"] | "", e2, lowTop, e3 - e2, lowH);
-  const char *fps = s["fps"] | "";
+  struct Group { bool on; const char *const *opts; const char *key; int weight; };
+  const Group groups[] = {{showIE, intExt, "intExt", 220},
+                          {showDN, dayNight, "dayNight", 300},
+                          {showSnd, sound, "sound", 260}};
+  int total = 0;
+  for (const Group &g : groups) if (g.on) total += g.weight;
+  int gx = 0;
+  for (const Group &g : groups) {
+    if (!g.on) continue;
+    int gw = e3 * g.weight / total;
+    choice(g.opts, 2, s[g.key] | "", gx, lowTop, gw, lowH);
+    gx += gw;
+    vline(gx, lowTop, lowH, LINE);
+  }
   if (*fps) {
     char f[24];
     snprintf(f, sizeof(f), "%s FPS", fps);
@@ -613,9 +651,6 @@ static void drawSlatePage(JsonDocument &config) {
     fit(ff, txt, maxW, shown, sizeof(shown));
     textCentered(ff, shown, (e3 + SW) / 2, centredBaseline(ff, lowTop, lowH));
   }
-  vline(e1, lowTop, lowH, LINE);
-  vline(e2, lowTop, lowH, LINE);
-  vline(e3, lowTop, lowH, LINE);
 
   frame(0, 0, SW, SH, LINE);
 }

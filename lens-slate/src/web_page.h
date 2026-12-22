@@ -72,6 +72,7 @@ static const char WEB_PAGE[] PROGMEM = R"rawliteral(<!doctype html>
   .seg button { flex:1; border:0; background:transparent; color:var(--ink); font:600 14px -apple-system, system-ui, sans-serif;
          padding:10px 4px; }
   .seg button + button { border-left:1px solid var(--line); }
+  .seg.off { visibility:hidden; }
   .seg button.on { background:var(--accent); color:var(--bg); }
   #slateFields[hidden] { display:none; }
 </style>
@@ -179,6 +180,12 @@ static const char WEB_PAGE[] PROGMEM = R"rawliteral(<!doctype html>
     </div>
     <div class="f" style="margin-bottom:8px">Date<div class="take"><input id="sDate" maxlength="16">
       <button type="button" class="today" id="sToday">Today</button></div></div>
+    <div class="f" style="margin-bottom:4px">Show on the slate</div>
+    <div class="g3" style="margin-bottom:4px">
+      <label class="chk" style="margin-top:0;font-size:14px"><input type="checkbox" class="segShow" data-key="intExt"> INT/EXT</label>
+      <label class="chk" style="margin-top:0;font-size:14px"><input type="checkbox" class="segShow" data-key="dayNight"> DAY/NIGHT</label>
+      <label class="chk" style="margin-top:0;font-size:14px"><input type="checkbox" class="segShow" data-key="sound"> SYNC/MOS</label>
+    </div>
     <div class="g3">
       <div class="f"><div class="seg" data-key="intExt"><button type="button">INT</button><button type="button">EXT</button></div></div>
       <div class="f"><div class="seg" data-key="dayNight"><button type="button">DAY</button><button type="button">NIGHT</button></div></div>
@@ -299,6 +306,12 @@ const SLATE_FIELDS = { production: 'sProduction', roll: 'sRoll', scene: 'sScene'
 function todayText() {
   return new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
+const SEG_SHOW = { intExt: 'showIntExt', dayNight: 'showDayNight', sound: 'showSound' };
+function showSegs() {
+  document.querySelectorAll('.segShow').forEach(c =>
+    document.querySelector('.seg[data-key=' + c.dataset.key + ']').classList.toggle('off', !c.checked));
+}
+document.querySelectorAll('.segShow').forEach(c => c.onchange = showSegs);
 function setTake(n) { $('sTake').value = Math.min(999, Math.max(1, parseInt(n, 10) || 1)); }
 function collectSlate() {
   const o = {};
@@ -309,6 +322,7 @@ function collectSlate() {
     const on = seg.querySelector('button.on');
     o[seg.dataset.key] = on ? on.textContent : '';
   });
+  document.querySelectorAll('.segShow').forEach(c => o[SEG_SHOW[c.dataset.key]] = c.checked);
   return o;
 }
 function fillSlate(s) {
@@ -317,6 +331,8 @@ function fillSlate(s) {
   setTake(s.take || 1);
   document.querySelectorAll('.seg').forEach(seg => seg.querySelectorAll('button').forEach(b =>
     b.classList.toggle('on', b.textContent === s[seg.dataset.key])));
+  document.querySelectorAll('.segShow').forEach(c => c.checked = s[SEG_SHOW[c.dataset.key]] !== false);
+  showSegs();
 }
 document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
   const was = b.classList.contains('on');

@@ -42,7 +42,9 @@ Take the slate off the camera, turn it sideways and it's a clapperboard: product
   power-off). A short press still changes page; 3 seconds still opens edit mode.
 - Fill it in under **Insert slate** on the edit page. The date fills in from your phone
   (**Today** button); changing the scene there starts the takes again at 1.
-- Don't need it? Untick **Show the slate page** and it drops out of the page cycle.
+- Untick **INT/EXT**, **DAY/NIGHT** or **SYNC/MOS** under *Show on the slate* to leave them off.
+  With all three off the bottom row goes, FPS moves up beside the date and the big numbers get more room.
+- Don't need the slate at all? Untick **Show the slate page** and it drops out of the page cycle.
 
 ## Using it
 
